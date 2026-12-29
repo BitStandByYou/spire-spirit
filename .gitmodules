@@ -1,0 +1,3 @@
+[submodule "third_party/sts2-ai-core/third_party/spire-advisor"]
+	path = third_party/sts2-ai-core/third_party/spire-advisor
+	url = https://github.com/YuuLuo/spire-advisor.git
