@@ -12,6 +12,36 @@ namespace Sts2Rl.Inference.SpireNet;
 
 public sealed partial class SpireNetModel
 {
+    private int _gKindSlot = -1, _gInCombatSlot = -1, _gKindSubSlot = -1, _cZoneSlot = -1;
+
+    /// <summary>
+    /// A frame inside a fight without map, options or deck rows (<c>combat_fast</c> of <c>spire/model.py</c>,
+    /// <c>batch_fast_flags_from_samples</c>). A network trained with <c>cut = macro_fights</c> does not use the macro inputs there.
+    /// </summary>
+    internal bool IsPlainFight(SpireNetSample sample)
+    {
+        if (_gKindSlot < 0)
+        {
+            _gInCombatSlot = Array.IndexOf(Layout.SlotCols[EntGlobal], GInCombat);
+            _gKindSubSlot = Layout.DerivedSlots[EntGlobal]["kind_sub"];
+            _cZoneSlot = Array.IndexOf(Layout.SlotCols[EntCard], CardColZone);
+            _gKindSlot = Array.IndexOf(Layout.SlotCols[EntGlobal], GKind);
+        }
+        int[] types = sample.Types;
+        short[] raw = sample.Raw;
+        if (types.Length == 0 || types[0] != EntGlobal || sample.NEdges > 0) return false;
+        int kind = raw[_gKindSlot];
+        if (raw[_gInCombatSlot] <= 0 || kind is KindCrystal or KindRest or KindShop or KindEvent) return false;
+        if (raw[_gKindSubSlot] == KindCardSelect * 16 + CardSelectSubDeckEnchant && kind == KindCardSelect) return false;
+        for (int r = 0; r < types.Length; r++)
+        {
+            int t = types[r];
+            if (t == EntMapNode || t == EntOption) return false;
+            if (t == EntCard && raw[r * sample.Width + _cZoneSlot] == ZoneDeck) return false;
+        }
+        return true;
+    }
+
     // Fixed because the Workshop PE audit forbids reading Environment.ProcessorCount.
     private const int MaxWorkers = 4;
     private static readonly ParallelOptions ParallelOpts = new() { MaxDegreeOfParallelism = MaxWorkers };
@@ -254,7 +284,10 @@ public sealed partial class SpireNetModel
             if (_classDeckMech != null) ApplyClassDeckMech(sample, sh, H, mechGlobalPre, mechGlobalPost, tmpD);
             if (_combatTacticalV2 != null) ApplyCombatTacticalV2(sample, sh, H, mechGlobalPre, mechGlobalPost, tmpD);
             if (_pileForecastV1 != null) ApplyPileForecastV1(sample, sh, H, mechGlobalPre, mechGlobalPost, tmpD);
-            if (_macroObsV1 != null) ApplyMacroObsV1(sample, sh, H, mechGlobalPre, mechGlobalPost, tmpD);
+            if (_macroObsV1 != null && !(Cut.Contains("macro_fights") && IsPlainFight(sample)))
+            {
+                ApplyMacroObsV1(sample, sh, H, mechGlobalPre, mechGlobalPost, tmpD);
+            }
         }
         if (_crystalMech != null) ApplyCrystalMech(sample, H, ref cmActDelta, ref mechGlobalPost, tmpD);
         if (_crystalMechV2 != null) ApplyCrystalMechV2(sample, H, ref cmActDelta, ref mechGlobalPost, tmpD);
@@ -475,17 +508,17 @@ public sealed partial class SpireNetModel
         if (_pubV2 != null) ApplyPublicInputsV2PostKid(sample, P_v0, k0, v0, tmpD);
         if (_calc5 != null) ApplyCalc5InputsPostKid(sample, P_v0, k0, v0, tmpD);
         if (_calc6 != null) ApplyCalc6InputsPostKid(sample, P_v0, k0, v0, tmpD);
-        if (_orbControlV1 != null) ApplyOrbControlV1PostKid(sample, P_v0, k0, v0, tmpD);
+        if (_orbControlV1 != null && !Cut.Contains("oc1")) ApplyOrbControlV1PostKid(sample, P_v0, k0, v0, tmpD);
         float[]? fc1PostGlobal = null;
         if (_foolControlV1 != null) ApplyFoolControlV1PostKid(sample, P_v0, ref fc1PostGlobal, tmpD);
-        if (_defectDetailV1 != null) ApplyDefectDetailV1PostKid(sample, P_v0, tmpD);
-        if (_ironcladControlV1 != null) ApplyIroncladControlV1PostKid(sample, P_v0, k0, v0, a0, tmpD);
-        if (_ironcladControlV2 != null) ApplyIroncladControlV2PostKid(sample, P_v0, k0, v0, a0, tmpD);
+        if (_defectDetailV1 != null && !Cut.Contains("dd1")) ApplyDefectDetailV1PostKid(sample, P_v0, tmpD);
+        if (_ironcladControlV1 != null && !Cut.Contains("ic1")) ApplyIroncladControlV1PostKid(sample, P_v0, k0, v0, a0, tmpD);
+        if (_ironcladControlV2 != null && !Cut.Contains("ic2")) ApplyIroncladControlV2PostKid(sample, P_v0, k0, v0, a0, tmpD);
         if (_silentControlV1 != null) ApplySilentControlV1PostKid(sample, P_v0, k0, v0, tmpD);
         if (_silentControlV2 != null) ApplySilentControlV2PostKid(sample, P_v0, k0, v0, tmpD);
         if (_coopControlV1 != null) ApplyCoopControlV1PostKid(sample, P_v0, k0, v0, tmpD);
         if (_coopControlV2 != null) ApplyCoopControlV2PostKid(sample, P_v0, k0, v0, a0, tmpD);
-        if (_regentControlV1 != null) ApplyRegentControlV1PostKid(sample, P_v0, tmpD);
+        if (_regentControlV1 != null && !Cut.Contains("rc1")) ApplyRegentControlV1PostKid(sample, P_v0, tmpD);
         if (_necroControlV1 != null) ApplyNecroControlV1PostKid(sample, P_v0, k0, v0, a0, tmpD);
         if (_necroControlV2 != null) ApplyNecroControlV2PostKid(sample, P_v0, k0, v0, a0, tmpD);
         float[]? dts1PostGlobal = null;

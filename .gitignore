@@ -30,3 +30,7 @@ dist/
 Thumbs.db
 .vs/
 .vscode/
+
+# Copies of game files and the preview picture (made with the game's art) stay on this computer
+/runtime
+src/Sts2Rl.PlayerMod/workshop/image.png

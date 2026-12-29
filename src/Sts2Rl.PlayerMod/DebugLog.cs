@@ -10,5 +10,5 @@ namespace Sts2AiAutoPlay;
 internal static class DebugLog
 {
     [Conditional("DEBUG_LOG")]
-    public static void Print(string message) => GD.Print($"[Sts2AiAutoPlay] {message}");
+    public static void Print(string message) => GD.Print($"[Sts2SpireSpirit] {message}");
 }

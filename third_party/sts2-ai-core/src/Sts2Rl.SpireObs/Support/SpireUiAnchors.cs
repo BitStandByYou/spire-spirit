@@ -107,8 +107,9 @@ public static class SpireUiAnchors
                 }
                 if (byControl.TryGetValue(ctrl, out var existing))
                 {
-                    // Actions sharing one control (e.g. a closed shop's merchant) only show a forecast they agree on.
-                    byControl[ctrl] = (existing.Prob + p, existing.IsTop || isTop, existing.PreferLeft || preferLeft,
+                    // Actions sharing one control (a card with several targets, a closed shop's merchant) show the likeliest
+                    // of them, the same figure as in the list, and only a forecast they agree on.
+                    byControl[ctrl] = (Math.Max(existing.Prob, p), existing.IsTop || isTop, existing.PreferLeft || preferLeft,
                         existing.Forecast.Equals(predicted) ? predicted : null);
                 }
                 else

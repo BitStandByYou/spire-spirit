@@ -108,108 +108,12 @@ internal static partial class Program
 
     private static void HudGeometryAndPreferencesTest()
     {
-        // 1. Default top-right placement & drag clamping within viewport bounds.
-        var (defX, defY) = HudGeometry.ComputeDefaultPosition(1920f, 1080f, 344f, 420f, margin: 14f);
-        Assert(MathF.Abs(defX - (1920f - 344f - 14f)) < 0.01f && MathF.Abs(defY - 14f) < 0.01f,
-            "Default HUD position must anchor to top-right with margin.");
-
-        var (clampedLowX, clampedLowY) = HudGeometry.ClampPosition(-200f, -50f, 1920f, 1080f, 344f, 420f, margin: 8f);
-        Assert(MathF.Abs(clampedLowX - 8f) < 0.01f && MathF.Abs(clampedLowY - 8f) < 0.01f,
-            "Negative drag coordinates must clamp to viewport top-left margin.");
-
-        var (clampedHighX, clampedHighY) = HudGeometry.ClampPosition(2500f, 1400f, 1920f, 1080f, 344f, 420f, margin: 8f);
-        Assert(MathF.Abs(clampedHighX - (1920f - 344f - 8f)) < 0.01f
-            && MathF.Abs(clampedHighY - (1080f - 420f - 8f)) < 0.01f,
-            "Out-of-bounds drag coordinates must clamp to keep HUD fully inside viewport.");
-
-        var (nanX, nanY) = HudGeometry.ClampPosition(float.NaN, float.PositiveInfinity, 1280f, 720f, 344f, 300f, margin: 8f);
-        Assert(float.IsFinite(nanX) && float.IsFinite(nanY) && nanX >= 8f && nanY >= 8f,
-            "Non-finite positions must sanitize cleanly.");
-
-        // 2. Floating badge near top edge flips inside anchor instead of clipping off-screen.
-        var (bx, by) = HudGeometry.ClampBadgePosition(100f, 6f, 54f, 24f, 1920f, 1080f, margin: 4f);
-        Assert(bx >= 4f && by >= 4f && by > 6f,
-            "Floating badge near top viewport edge must flip below top edge.");
-
-        // 2b. Vertically stacked option badges place to the left, vertically centered, avoiding overlap with the row above.
-        var (lx, ly) = HudGeometry.ClampBadgePosition(
-            anchorX: 700f, anchorY: 500f, anchorWidth: 500f, anchorHeight: 64f,
-            badgeWidth: 54f, badgeHeight: 24f, viewportWidth: 1920f, viewportHeight: 1080f,
-            placement: BadgePlacement.LeftCenter, margin: 4f);
-        Assert(MathF.Abs(lx - (700f - 54f - 6f)) < 0.01f && MathF.Abs(ly - 520f) < 0.01f,
-            "LeftCenter badge must sit to the left of the option, vertically centered.");
-
-        // 2c. LeftCenter badge without left margin falls back inside the right edge, still vertically centered.
-        var (fx, fy) = HudGeometry.ClampBadgePosition(
-            anchorX: 10f, anchorY: 500f, anchorWidth: 500f, anchorHeight: 64f,
-            badgeWidth: 54f, badgeHeight: 24f, viewportWidth: 1920f, viewportHeight: 1080f,
-            placement: BadgePlacement.LeftCenter, margin: 4f);
-        Assert(MathF.Abs(fx - (10f + 500f - 54f - 8f)) < 0.01f && MathF.Abs(fy - 520f) < 0.01f,
-            "LeftCenter badge without room on the left must fall back inside the right edge, vertically centered.");
-        (float ux, float uy) = HudGeometry.ClampBadgePosition(
-            560f, 255f, 250f, 200f, 90f, 40f, 1920f, 1080f, BadgePlacement.Below);
-        Assert(MathF.Abs(ux - 640f) < 0.01f && MathF.Abs(uy - 457f) < 0.01f, "Below badge must be centered under the anchor.");
-
-        // 3. Pure JSON preferences round-trip & corruption resilience (ModStorage compatible).
-        var saved = new HudPreferences
-        {
-            HasCustomPosition = true,
-            PosX = 412.5f,
-            PosY = 96.25f,
-            Collapsed = true,
-            Compact = true,
-            Style = HudStyle.Classic,
-            OpacityLevel = 7, // normalizes mod 4 -> 3
-            ShowFloatingBadges = false,
-            DelayPresetIndex = -1 // normalizes wrap-around -> last preset (2.50s)
-        };
-        string json = HudPreferencesCodec.Serialize(saved);
-        HudPreferences loaded = HudPreferencesCodec.Deserialize(json);
-        Assert(loaded.HasCustomPosition
-            && MathF.Abs(loaded.PosX - 412.5f) < 0.01f
-            && MathF.Abs(loaded.PosY - 96.25f) < 0.01f
-            && loaded.Collapsed
-            && loaded.Compact
-            && loaded.Style == HudStyle.Classic
-            && loaded.OpacityLevel == 3
-            && !loaded.ShowFloatingBadges
-            && loaded.DelayPresetIndex == HudPreferences.DelayPresets.Length - 1
-            && MathF.Abs(HudPreferences.GetDelaySeconds(loaded.DelayPresetIndex) - 2.50f) < 0.001f,
-            "Loaded HUD preferences must round-trip accurately with style, normalized opacity & delay preset.");
-
-        HudPreferences fresh = HudPreferencesCodec.Deserialize(null);
-        Assert(fresh.Style == HudStyle.Spire,
-            "Fresh users with no saved settings must default to Spire HUD style.");
-
-        HudPreferences fallback = HudPreferencesCodec.Deserialize("{ invalid json");
-        Assert(!fallback.HasCustomPosition
-            && !fallback.Collapsed
-            && !fallback.Compact
-            && fallback.Style == HudStyle.Spire
-            && fallback.ShowFloatingBadges
-            && fallback.OpacityLevel == 0
-            && fallback.DelayPresetIndex == HudPreferences.DefaultDelayPresetIndex,
-            "Corrupted HUD preferences JSON must fall back safely to defaults.");
-        Assert(HudPreferencesCodec.Deserialize("{\"ShowFloatingBadges\":false}").ShowWinRateBadges == false,
-            "Tags switched off before the switch was split must stay off.");
-        Assert(HudPreferencesCodec.Deserialize("{\"HasCustomPosition\":true,\"PosX\":120}").Style == HudStyle.Classic
-            && HudPreferencesCodec.Deserialize("{}").Style == HudStyle.Classic,
-            "Existing users with pre-style settings files must stay on Classic HUD style after updating.");
-        Assert(HudPreferencesCodec.Deserialize("{\"Style\":0}").Style == HudStyle.Spire
-            && HudPreferencesCodec.Deserialize("{\"Style\":99}").Style == HudStyle.Spire
-            && HudPreferencesCodec.Deserialize("{\"Style\":-3}").Style == HudStyle.Spire,
-            "Explicit Spire or out-of-range HUD style values must sanitize to Spire.");
-
-        Assert(HudPreferencesCodec.Deserialize("{}").RecommendationCount == 5
-            && HudPreferencesCodec.Deserialize("{\"RecommendationCount\":0}").RecommendationCount == 1
-            && HudPreferencesCodec.Deserialize("{\"RecommendationCount\":99}").RecommendationCount == 10,
-            "Saved suggestion counts must default for old settings and stay within range.");
-        Assert(HudPreferences.ResizeRecommendationCount(5, shown: 3, steps: -1) == 2
-            && HudPreferences.ResizeRecommendationCount(5, shown: 3, steps: 1) == 5
-            && HudPreferences.ResizeRecommendationCount(5, shown: 3, steps: 0) == 5
-            && HudPreferences.ResizeRecommendationCount(5, shown: 5, steps: 20) == 10
-            && HudPreferences.ResizeRecommendationCount(5, shown: 5, steps: -20) == 1,
-            "Dragging an edge must change the visible rows without lowering the limit while growing.");
+        // Place, size and options of the overlay live in DreadHud (they need the game); here only the speeds.
+        Assert(HudPreferences.DelayPresets.Length == 4 && HudPreferences.DelayPresets.SequenceEqual(HudPreferences.DelayPresets.OrderDescending()),
+            "The four speeds go from slow to fast.");
+        Assert(HudPreferences.GetDelaySeconds(HudPreferences.DefaultDelayPresetIndex) == 0.70f
+            && HudPreferences.NormalizeDelayPresetIndex(99) < HudPreferences.DelayPresets.Length && HudPreferences.NormalizeDelayPresetIndex(-7) >= 0,
+            "Any index must give a speed.");
     }
 
     private static void HudLocalizationTest()
@@ -222,8 +126,8 @@ internal static partial class Program
             && HudStrings.NormalizeLanguageCode(null) == "eng",
             "Game language codes and OS locales must map to HUD table names.");
 
-        var partial = new HudStrings("{\"Title\":\"T\"}", new HudStrings("{\"Title\":\"E\",\"StepButton\":\"Step\"}"));
-        Assert(partial.Title == "T" && partial.StepButton == "Step", "Missing HUD entries must fall back to English.");
+        var partial = new HudStrings("{\"Title\":\"T\"}", new HudStrings("{\"Title\":\"E\",\"StatusPaused\":\"Off\"}"));
+        Assert(partial.Title == "T" && partial.StatusPaused == "Off", "Missing HUD entries must fall back to English.");
 
         string dir = Path.Combine(AppContext.BaseDirectory, "i18n");
         var english = new HudStrings(File.ReadAllText(Path.Combine(dir, "eng.json")));
@@ -234,13 +138,13 @@ internal static partial class Program
         }
         foreach (MethodInfo method in typeof(HudStrings).GetMethods(members | BindingFlags.DeclaredOnly))
         {
-            if (method.IsSpecialName)
+            if (method.IsSpecialName || method.Name == nameof(HudStrings.Ui)) // free keys, checked below
             {
                 continue;
             }
             ParameterInfo[] parameters = method.GetParameters();
             Type first = parameters[0].ParameterType;
-            object[] variants = first.IsEnum ? Enum.GetValues(first).Cast<object>().ToArray()
+            object[] variants = first.IsEnum ? Enum.GetValues(first).Cast<object>().Where(v => v.ToString() != "Off").ToArray() // "off" has no button, the panel says it
                 : first == typeof(bool) ? new object[] { false, true }
                 : new object[] { first == typeof(string) ? "x" : Convert.ChangeType(1, first) };
             foreach (object variant in variants)
@@ -268,7 +172,11 @@ internal static partial class Program
                 $"{Path.GetFileName(file)} must define the same keys and placeholders as eng.json.");
         }
 
-        // Every fixed word the action list asks for must exist in the tables.
+        // Every fixed word the overlay and the action list ask for must exist in the tables.
+        foreach (Match m in Regex.Matches(File.ReadAllText(Path.Combine(dir, "DreadHud.cs")), @"\bUi\(""(\w+)""\)"))
+        {
+            Assert(expected.ContainsKey("Ui." + m.Groups[1].Value), $"eng.json is missing Ui.{m.Groups[1].Value}.");
+        }
         foreach (Match m in Regex.Matches(File.ReadAllText(Path.Combine(dir, "Labels.cs")), @"\bL\(""(\w+)"""))
         {
             Assert(expected.ContainsKey("Label." + m.Groups[1].Value), $"eng.json is missing Label.{m.Groups[1].Value}.");

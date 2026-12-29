@@ -229,6 +229,7 @@ public static class SpireNetSchema
 
     public const int MapNodeColRow = 0;
     public const int MapNodeColPointType = 2;
+    public const int MapNodeColState = 3;
     public const int MapNodeColFlags = 5;
 
     public const int MapEdgeColFrom = 0;

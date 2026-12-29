@@ -1,0 +1,10 @@
+{
+  "title": "塔灵（铁甲战士 AI） | Spire Spirit (Ironclad AI)",
+  "visibility": "private",
+  "changeNote": "首个版本：铁甲战士，恐惧模式与 A10。 First version: Ironclad, Dread and A10.",
+  "tags": [
+    "QoL"
+  ],
+  "dependencies": [],
+  "contentDescriptors": []
+}

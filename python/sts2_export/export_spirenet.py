@@ -121,6 +121,27 @@ def _write_array(buf: bytearray, name: str, arr: np.ndarray, dtype_code: int, sc
     buf.extend(np.ascontiguousarray(arr).tobytes())
 
 
+def training_masks(vocab: Any, tc: Any) -> dict[str, Any]:
+    """Ids and switches of the masks that the network was trained and measured with (spire/cycle.py), for TrainingMasks.cs."""
+    from spire.cycle import CycleBan
+
+    c = CycleBan(vocab, commit_select=bool(tc.commit_select), mode=str(tc.rules_mode),
+                 mask_dominated_potion_discard=bool(tc.mask_dominated_potion_discard),
+                 mask_reward_relic_before_card=bool(tc.mask_reward_relic_before_card))
+    assert not c._pot_exempt_always and not c._pot_exempt_rest, "TrainingMasks.cs does not know these exemptions"
+    return {
+        "commit_select": c.commit_select, "potion_discard": c.mask_dominated_potion_discard, "relic_before_card": c.mask_reward_relic_before_card,
+        "pot_exempt_combat": sorted(c._pot_exempt_combat), "pot_exempt_non_combat": sorted(c._pot_exempt_non_combat),
+        "pot_exempt_non_combat_full": sorted(c._pot_exempt_non_combat_full), "entropic_brew": c._entropic_brew_id,
+        "card_relics": sorted(c._rew_target_relics), "card_keys": sorted(c._rew_card_keys), "relic_key": c._rew_relic_key,
+        "gold_relics": sorted(c._rew_gold_relics), "gold_key": c._rew_gold_key, "ectoplasm": c._ectoplasm_id,
+        "beneficial_enchants": sorted(c._beneficial_enchants), "alt_skip": c._alt_skip_key, "alt_sacrifice": c._alt_sac_key,
+        "alt_reroll": c._alt_reroll_key, "miniature_tent": c._miniature_tent_id, "free_rest": sorted(c._free_rest_keys),
+        "potion_belt": c._potion_belt_id, "potion_key": c._rew_potion_key, "architect_event": c._architect_event_id,
+        "architect_dialogue": c._architect_dialogue_id,
+    }
+
+
 def export_spirenet_checkpoint(
     checkpoint_path: Path,
     output_path: Path,
@@ -800,6 +821,8 @@ def export_spirenet_checkpoint(
             "class_deck_mech": bool(getattr(mc, "class_deck_mech", False)),
             "macro_obs_v1": bool(getattr(mc, "macro_obs_v1", False)),
             "draw_top_select_v1": bool(getattr(mc, "draw_top_select_v1", False)),
+            # input modules that training silenced (their weights stay in the file, the engine must not use them)
+            "cut": [str(c) for c in getattr(mc, "cut", ())],
         },
         "tokenizer_config": {
             "pool_children": bool(tc.pool_children),
@@ -818,6 +841,7 @@ def export_spirenet_checkpoint(
             "calc5_inputs": bool(getattr(tc, "calc5_inputs", False)),
             "calc6_inputs": bool(getattr(tc, "calc6_inputs", False)),
         },
+        "training_masks": training_masks(vocab, tc),
         "layout": {
             "n_types": n_ent_type_emb,
             "n_ent_all": n_ent_all,

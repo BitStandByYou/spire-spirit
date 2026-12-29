@@ -20,6 +20,7 @@ namespace Sts2AiAutoPlay;
 public static partial class PlayerAiMod
 {
     public const string ModId = SharedModContract.AutoPlayModId;
+    public static readonly string Version = typeof(PlayerAiMod).Assembly.GetName().Version?.ToString(3) ?? "";
     private const int MaxConsecutiveFailures = 5;
 
     private static readonly FailureCircuitBreaker CircuitBreaker = new(MaxConsecutiveFailures);
@@ -28,7 +29,7 @@ public static partial class PlayerAiMod
 
     private static ModStorage? _storage;
     private static string _activeCharacterKey = string.Empty;
-    private static AiModOverlay? _overlay;
+    private static DreadHud? _overlay;
     private static string _loadError = string.Empty;
     private static string _lastLoopError = string.Empty;
     private static string _pauseBanner = string.Empty;
@@ -56,7 +57,7 @@ public static partial class PlayerAiMod
             if (!hasSpireNet)
             {
                 _loadError = "Missing SpireNet model (models/<CHARACTER>.snm) or data/spirenet/vocab.json";
-                GD.PrintErr($"[Sts2AiAutoPlay] {_loadError}");
+                GD.PrintErr($"[Sts2SpireSpirit] {_loadError}");
             }
 
             Callable.From(() => { _ = MainLoopAsync(); }).CallDeferred();
@@ -64,7 +65,7 @@ public static partial class PlayerAiMod
         catch (Exception ex)
         {
             _loadError = $"Init error: {ex.Message}";
-            GD.PrintErr($"[Sts2AiAutoPlay] {ex}");
+            GD.PrintErr($"[Sts2SpireSpirit] {ex}");
         }
     }
 
@@ -78,7 +79,7 @@ public static partial class PlayerAiMod
         _stepOnceRequested = true;
         _pauseBanner = string.Empty;
         CircuitBreaker.Reset();
-        GD.Print("[Sts2AiAutoPlay] Step-once requested (F7)");
+        GD.Print("[Sts2SpireSpirit] Step-once requested (F7)");
     }
 
     private static void RequestManualAction(int actionId)
@@ -95,7 +96,7 @@ public static partial class PlayerAiMod
         _stepOnceRequested = true;
         _pauseBanner = string.Empty;
         CircuitBreaker.Reset();
-        GD.Print($"[Sts2AiAutoPlay] Manual action requested from HUD: {actionId}");
+        GD.Print($"[Sts2SpireSpirit] Manual action requested from HUD: {actionId}");
     }
 
     private static void SetMode(AiModMode targetMode)
@@ -114,7 +115,7 @@ public static partial class PlayerAiMod
         {
             _overlay?.ClearBadges();
         }
-        GD.Print($"[Sts2AiAutoPlay] Mode -> {_mode}");
+        GD.Print($"[Sts2SpireSpirit] Mode -> {_mode}");
     }
 
     private static SaveLoadSnapshot CaptureSaveLoadSnapshot()
@@ -211,11 +212,11 @@ public static partial class PlayerAiMod
         if (SaveLoadTracker.TryConsumeAutoRestore((int)_mode, (int)AiModMode.Advisor, out int restored))
         {
             _mode = (AiModMode)restored;
-            GD.Print($"[Sts2AiAutoPlay] SL/reload detected ({ev}); auto-restored mode -> {_mode}");
+            GD.Print($"[Sts2SpireSpirit] SL/reload detected ({ev}); auto-restored mode -> {_mode}");
         }
         else
         {
-            GD.Print($"[Sts2AiAutoPlay] SL/reload detected ({ev}); cleared caches (floor={snap.TotalFloor}, players={snap.PlayerCount}, grace={SaveLoadTracker.RemainingSettleMs(nowMs)}ms)");
+            GD.Print($"[Sts2SpireSpirit] SL/reload detected ({ev}); cleared caches (floor={snap.TotalFloor}, players={snap.PlayerCount}, grace={SaveLoadTracker.RemainingSettleMs(nowMs)}ms)");
         }
 
         return false;
@@ -223,14 +224,15 @@ public static partial class PlayerAiMod
 
     private static void CycleMode()
     {
-        SetMode((AiModMode)(((int)_mode + 1) % 4));
+        // Advice, fights, everything and round again; switching off is the button's business.
+        SetMode(_mode is AiModMode.Off or AiModMode.AutoFullRun ? AiModMode.Advisor : _mode + 1);
     }
 
     private static void StepSpeed(int delta)
     {
         _delayIdx = HudPreferences.NormalizeDelayPresetIndex(_delayIdx + delta);
         _overlay?.SaveDelayPresetIndex(_delayIdx);
-        GD.Print($"[Sts2AiAutoPlay] Delay -> {HudPreferences.GetDelaySeconds(_delayIdx):0.00}s");
+        GD.Print($"[Sts2SpireSpirit] Delay -> {HudPreferences.GetDelaySeconds(_delayIdx):0.00}s");
     }
 
     private static void CycleSpeed()
@@ -292,12 +294,11 @@ public static partial class PlayerAiMod
 
             if ((_overlay == null || !_overlay.IsValid) && tree.Root != null)
             {
-                _overlay = new AiModOverlay(tree.Root, _storage ?? ModStorage.For(ModId));
+                _overlay = new DreadHud(tree.Root, _storage ?? ModStorage.For(ModId));
                 _delayIdx = _overlay.SavedDelayPresetIndex;
                 _overlay.ModeCycleRequested += CycleMode;
                 _overlay.ModeSelected += SetMode;
                 _overlay.SpeedCycleRequested += CycleSpeed;
-                _overlay.SpeedStepRequested += StepSpeed;
                 _overlay.StepOnceRequested += RequestStepOnce;
                 _overlay.ActionSelected += RequestManualAction;
             }
@@ -362,7 +363,7 @@ public static partial class PlayerAiMod
                 _isExecuting = false;
                 // Stack trace once per distinct failure so a repeating one does not flood the log.
                 string trace = loopEx.ToString();
-                GD.PrintErr($"[Sts2AiAutoPlay] MainLoop tick recovered from exception: {(trace == _lastLoopError ? loopEx.Message : trace)}");
+                GD.PrintErr($"[Sts2SpireSpirit] MainLoop tick recovered from exception: {(trace == _lastLoopError ? loopEx.Message : trace)}");
                 _lastLoopError = trace;
             }
         }

@@ -1,57 +1,52 @@
-**English** | [简体中文](./README.zh-CN.md)
+# 塔灵（Spire Spirit）
 
-# STS2 AI Assistant
+[English](README.en.md)
 
-[![Steam Workshop Subscribers](https://img.shields.io/steam/subscriptions/3858623880?style=flat-square&logo=steam&label=subscribers)](https://steamcommunity.com/sharedfiles/filedetails/?id=3858623880)
-[![Steam Workshop Favorites](https://img.shields.io/steam/favorites/3858623880?style=flat-square&logo=steam&label=favorites)](https://steamcommunity.com/sharedfiles/filedetails/?id=3858623880)
-[![Steam Workshop Views](https://img.shields.io/steam/views/3858623880?style=flat-square&logo=steam&label=views)](https://steamcommunity.com/sharedfiles/filedetails/?id=3858623880)
+《杀戮尖塔 2》的 AI 模组。右上角开一个小面板，写着这一步它会怎么打，也可以让它从头到尾替你打完一局。模型是在恐惧模式里练的，先放出来的是铁甲战士，标准模式 A10 也能打。
 
-An in-game **AI advisor & auto-play mod (`Sts2AiAutoPlay`)** for **Slay the Spire 2**.
+| 铁甲战士 | SpireNet v2.2（原模型） | 塔灵 |
+|---|---|---|
+| 恐惧模式 | 37.7% | **72.9%** |
+| 标准模式 A10 | 93.7% | **97.2%** |
 
-## Highlights
+两个模型打同一批种子，每项各 10,000 局，游戏版本 v0.115.0，不 SL，不搜索，不看随机种子。AI 只用画面上看得到的信息，不知道抽牌堆的顺序。
 
-- **Ready for All 6 Solo Characters**: Ships built-in SpireNet `v2.2` models (~92% overall Ascension 10 win rate across Defect, Silent, Regent, Necrobinder, Ironclad, and Fool).
-- **Multiplayer Co-op Support (2P / 3P / 4P)**: Automatically switches to co-op models in multiplayer, reads visible teammate hands, status, and votes, controls only your own seat, and briefly yields when a teammate has a better setup move.
-- **Zero Setup for Players**: Runs locally inside the game—no Python, GPU, or external tools needed. Includes a draggable 10-language HUD with live-switchable Spire (game-art) and Classic UI themes, compact mode, floating card/button badges, and save/load safety guards.
-- **Fair Play Only**: Uses only information visible on screen. Never reads RNG, draw-pile order, unrevealed events, or future drops.
+这里是模组的源代码。它改自 lithegreat 的 [sts2-ai](https://github.com/lithegreat/sts2-ai) v0.3.5。第一次提交是原样导入的上游代码，后面的提交是我们改的，想看改了哪里，直接对比就行。
 
-## For Players
+## 和上游的区别
 
-- **Game Requirement**: Steam *Slay the Spire 2* on the **`public-beta` branch (`v0.115.0` or later)**.
-- **Game Modes**: Only Standard is supported for now. In Daily, Dread, Blitz and Custom runs the HUD warns that suggestions may be unreliable.
-- **Install**: Subscribe on the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3858623880), or run `Install_Sts2AiAutoPlay.bat` from a packaged release.
-- **In-Game Hotkeys**:
-  - `F7`: Play the top recommended move once (or click any suggestion in the HUD)
-  - `F8`: Switch mode (`Off` / `Advisor` / `Auto Combat` / `Auto Full Run`)
-  - `F9`: Change auto-play speed (`0.10s` – `2.50s`)
-  - `F10`: Collapse / expand the AI panel (drag header to move, double-click to reset)
+- 换上了在恐惧模式里接着练的战士模型（从 SpireNet v2.2 开始）。读局面的代码、词表和选项屏蔽规则都跟着训练时的版本走。
+- 面板重写了，在 `src/Sts2Rl.PlayerMod/DreadHud.cs`：一个胜率、三种模式、这一步的几个选项。收起来以后，顶栏留一个胜率按钮，点一下展开。
+- 全自动时，只等一次点击的窗口它会自己关掉，比如教程、潘多拉魔盒变出来的牌、先古之民的对话。你自己打开的牌组、地图和暂停菜单它不碰。
+- 去掉了联机模型和其他角色。
 
-Full player walkthrough & FAQ: **[GitHub Pages Player Guide](https://lithegreat.github.io/sts2-ai/)** (MkDocs source: [`site/docs/`](site/docs/)) · **[docs/GUIDE.md](./docs/GUIDE.md)**.
+## 自己构建
 
-## For Developers
-
-Requires Windows 11 or WSL2, `.NET 9 SDK` (`global.json`) and Python 3.12 (`.venv`). Multiplayer co-op models are trained in [lithegreat/sts2-ai-research](https://github.com/lithegreat/sts2-ai-research); see [docs/RELEASE.md](./docs/RELEASE.md) for how a release picks them up.
+要先装 .NET 9 SDK 和 Python 3，还要有一份游戏（v0.115.0）。
 
 ```bash
-# Run tests
-cd python && python -m pytest -q && cd ..
-dotnet run --project tests/Sts2Rl.Tests/Sts2Rl.Tests.csproj --configuration Release
-
-# Build & package the player mod
-python scripts/package_player_mod.py
+git clone --recursive https://github.com/Roushelfy/spire-spirit.git
+cd spire-spirit
+mkdir -p runtime/game/data_sts2_windows_x86_64 runtime/publicized
 ```
 
-## Documentation
+从游戏目录里把 `sts2.dll`、`GodotSharp.dll`、`0Harmony.dll` 复制到 `runtime/game/data_sts2_windows_x86_64`。Windows 在 `data_sts2_windows_x86_64` 文件夹，Mac 在 `SlayTheSpire2.app/Contents/Resources/data_sts2_macos_arm64`，不管哪个系统，都放进上面那个文件夹。然后：
 
-Browse the full categorized index in **[docs/README.md](./docs/README.md)**:
+```bash
+dotnet run --project third_party/sts2-ai-core/tools/Publicizer -- runtime/game/data_sts2_windows_x86_64/sts2.dll runtime/publicized/sts2.dll
+dotnet run --project tests/Sts2Rl.Tests -c Release
+python3 scripts/package.py --model IRONCLAD.snm --out 输出文件夹
+```
 
-- **Player & Quickstart Guide**: [docs/GUIDE.md](./docs/GUIDE.md)
-- **Architecture & Project Layout**: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
-- **Packaging & Release Guide**: [docs/RELEASE.md](./docs/RELEASE.md)
-- **AI Agent Instructions**: [AGENTS.md](./AGENTS.md)
+最后一条会编译模组，按创意工坊的规则检查一遍，再把成品放进 `输出文件夹/content`，不会上传任何东西。把 `content` 整个复制到游戏的 `mods/Sts2SpireSpirit` 就能用。
 
-## Credits & License
+`IRONCLAD.snm` 是模型文件，不在仓库里，从装好的模组的 `models` 文件夹里拿。想换成自己练的权重，用 `python/sts2_export/export_spirenet.py` 导出，它需要 [SpireNet](https://github.com/YuuLuo/spirenet) 的 Python 代码。
 
-- **SpireNet & spire-advisor (`YuuLuo`, MIT License)**: Solo model weights come from [YuuLuo/spirenet](https://github.com/YuuLuo/spirenet); the fair observation encoder and .NET inference engine are derived from it and [YuuLuo/spire-advisor](https://github.com/YuuLuo/spire-advisor). See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
-- **SpireNet-Universal (`plebrother`, MIT License)**: The built-in co-op model is this project's further fine-tune of [plebrother/spirenet-universal](https://github.com/plebrother/spirenet-universal).
-- **License**: Copyright (C) 2026 Hengsheng Li, licensed under [GPL-3.0-or-later](./LICENSE) (third-party SpireNet components remain MIT; game data belongs to the owners of Slay the Spire 2).
+## 感谢
+
+- [SpireNet](https://github.com/YuuLuo/spirenet) 和 [spire-advisor](https://github.com/YuuLuo/spire-advisor)，作者 YuuLuo（雨落丶星尘），MIT 许可。模型从 SpireNet v2.2 接着练，读局面的代码和面板样式来自 spire-advisor。
+- [sts2-ai](https://github.com/lithegreat/sts2-ai) 和 [sts2-ai-core](https://github.com/lithegreat/sts2-ai-core)，Copyright (C) 2026 Hengsheng Li（lithegreat），GPL-3.0-or-later。模组的其余部分都建立在它上面。
+
+## 许可
+
+[GPL-3.0-or-later](LICENSE)，和上游相同。里面来自 SpireNet 和 spire-advisor 的部分仍是 MIT，全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。游戏里的文字和数据归 Mega Crit 所有。

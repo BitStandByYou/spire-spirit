@@ -182,7 +182,7 @@ internal sealed class NeutralEvaluation
         if (ex.Message != _lastError)
         {
             _lastError = ex.Message;
-            GD.PrintErr($"[Sts2AiAutoPlay] Neutral evaluation failed: {ex}");
+            GD.PrintErr($"[Sts2SpireSpirit] Neutral evaluation failed: {ex}");
         }
     }
 

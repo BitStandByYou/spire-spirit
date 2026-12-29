@@ -1,15 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <AssemblyName>Sts2AiAutoPlay</AssemblyName>
+    <AssemblyName>Sts2SpireSpirit</AssemblyName>
     <RootNamespace>Sts2AiAutoPlay</RootNamespace>
     <TargetFramework>net9.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
+    <Version>1.0.0</Version>
     <Deterministic>true</Deterministic>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GameDataDir>$(MSBuildThisFileDirectory)..\..\runtime\game\data_sts2_windows_x86_64\</GameDataDir>
-    <OutputPath>$(MSBuildThisFileDirectory)..\..\dist\Sts2AiAutoPlay\</OutputPath>
+    <OutputPath>$(MSBuildThisFileDirectory)..\..\dist\Sts2SpireSpirit\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
@@ -23,11 +24,11 @@
     <ProjectReference Include="..\..\third_party\sts2-ai-core\src\Sts2Rl.SpireObs\Sts2Rl.SpireObs.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="Sts2AiAutoPlay.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Sts2SpireSpirit.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\third_party\sts2-ai-core\schemas\spirenet\vocab.json" Link="data\spirenet\vocab.json" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="..\..\third_party\sts2-ai-core\schemas\spirenet\fair-localization-eng.json" Link="data\spirenet\fair-localization-eng.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\third_party\sts2-ai-core\schemas\spirenet\fair-localization-eng.json" Link="data\spirenet\english.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="i18n\*.json" Link="data\i18n\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

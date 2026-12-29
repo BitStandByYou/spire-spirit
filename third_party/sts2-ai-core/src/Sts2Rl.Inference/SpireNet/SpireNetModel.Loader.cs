@@ -109,6 +109,12 @@ public sealed partial class SpireNetModel
     public bool CalcEnabled { get; }
     public bool RouteSummaryEnabled { get; }
     public bool DropMapInCombat { get; }
+    /// <summary><c>map_tokens = "ahead"</c>: outside fights only the part of the map that can still be reached.</summary>
+    public bool MapAhead { get; }
+    /// <summary>Input modules that training silenced (<c>ModelConfig.cut</c>): their tensors are in the file, their output is not used.</summary>
+    public IReadOnlySet<string> Cut { get; }
+    /// <summary>The masks of training, null for a file without them.</summary>
+    public TrainingMaskIds? MaskIds { get; }
     public bool CoopFeatures { get; }
     public bool MendTarget { get; }
     public bool StructuredObsEnabled { get; }
@@ -237,7 +243,28 @@ public sealed partial class SpireNetModel
         ForecastEnabled = tc.TryGetProperty("forecast", out var fc) && fc.GetBoolean();
         CalcEnabled = tc.TryGetProperty("calc", out var cc) && cc.GetBoolean();
         RouteSummaryEnabled = tc.TryGetProperty("route_summary", out var rs) && rs.GetBoolean();
-        DropMapInCombat = tc.TryGetProperty("map_tokens", out var mt) && mt.GetString() == "no_combat";
+        string mapTokens = tc.TryGetProperty("map_tokens", out var mt) ? mt.GetString() ?? "frame" : "frame";
+        if (mapTokens is not ("frame" or "no_combat" or "ahead"))
+        {
+            throw new NotSupportedException($"tokenizer_config.map_tokens '{mapTokens}' is not supported by this engine.");
+        }
+        DropMapInCombat = mapTokens != "frame";
+        MapAhead = mapTokens == "ahead";
+        var cut = new HashSet<string>(StringComparer.Ordinal);
+        if (mc.TryGetProperty("cut", out var cutEl))
+        {
+            foreach (JsonElement c in cutEl.EnumerateArray())
+            {
+                string name = c.GetString() ?? "";
+                if (name is not ("macro_fights" or "ic1" or "ic2" or "rc1" or "oc1" or "dd1"))
+                {
+                    throw new NotSupportedException($"model_config.cut '{name}' is not supported by this engine.");
+                }
+                cut.Add(name);
+            }
+        }
+        Cut = cut;
+        MaskIds = TrainingMaskIds.Read(meta);
         CoopFeatures = tc.TryGetProperty("coop_features", out var cf) && cf.GetBoolean();
         MendTarget = tc.TryGetProperty("mend_target", out var mend) && mend.GetBoolean();
         StructuredObsEnabled = tc.TryGetProperty("structured_obs", out var soFlag) && soFlag.GetBoolean();

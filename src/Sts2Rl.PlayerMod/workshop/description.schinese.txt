@@ -1,0 +1,38 @@
+[h1]塔灵[/h1]
+
+会打牌的 AI，在恐惧模式里练出来的。装上以后，画面右上角会多一个小面板，告诉你这一步它会怎么打；懒得自己打，也可以让它替你打完整局。
+
+[b]这一版是铁甲战士[/b]，恐惧模式和标准模式 A10 都能用。其他角色练好了再更新。
+
+[h2]它能赢多少[/h2]
+[table]
+[tr][th]铁甲战士[/th][th]SpireNet v2.2（原模型）[/th][th]塔灵[/th][/tr]
+[tr][td]恐惧模式[/td][td]37.7%[/td][td][b]72.9%[/b][/td][/tr]
+[tr][td]标准模式 A10[/td][td]93.7%[/td][td][b]97.2%[/b][/td][/tr]
+[/table]
+两个模型打的是同一批种子，各打一万局。游戏版本 v0.115.0，不存读档，不做搜索，也不看随机种子。
+
+[h2]怎么用[/h2]
+[list]
+[*] [b]建议[/b]：只标出推荐的牌和按钮，你自己点。面板里的每一条也可以直接点，点了就打。
+[*] [b]自动战斗[/b]：战斗它来打，选牌、选路、商店还是你决定。
+[*] [b]全自动[/b]：从头打到尾。
+[*] 嫌面板挡画面，按 F10 收起来，顶栏上会留一个带金边的胜率按钮，点它就能展开。面板可以拖动，双击回到原位。
+[/list]
+快捷键：F7 走一步，F8 换模式，F9 换速度，F10 收起或展开。
+
+[h2]装之前看一眼[/h2]
+[list]
+[*] 需要游戏版本 v0.115.0 或更新。
+[*] 模型只在恐惧模式里练过。标准模式也能打，但面板上的胜率预测仅供参考。
+[*] 只支持单人。每日挑战和闪击模式没有练过，建议和胜率可能不准。
+[*] 模型就在模组里，不用另外下载，运行时不联网。
+[*] AI 只用你在画面上看得到的信息，不知道抽牌堆的顺序。
+[/list]
+
+[h2]致谢[/h2]
+[list]
+[*] 模型是在 [url=https://github.com/YuuLuo/spirenet]SpireNet[/url] v2.2 的基础上接着练的，读取局面的代码和面板样式来自 [url=https://github.com/YuuLuo/spire-advisor]spire-advisor[/url]，作者 YuuLuo（雨落丶星尘），MIT 许可。
+[*] 模组基于 lithegreat 的 [url=https://github.com/lithegreat/sts2-ai]sts2-ai[/url]，GPL-3.0-or-later。本模组同样以 GPL-3.0-or-later 开源。
+[*] 源代码：[url=https://github.com/Roushelfy/spire-spirit]https://github.com/Roushelfy/spire-spirit[/url]
+[/list]

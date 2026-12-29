@@ -16,7 +16,11 @@ using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Events;
+using MegaCrit.Sts2.Core.Nodes.Ftue;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Nodes.Screens;
+using MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Runs;
 using SpireAdvisor.Advisor;
@@ -41,6 +45,11 @@ public static partial class PlayerAiMod
     }
 
     private static readonly SpireNetCycleGuard SpireCycleGuard = new();
+    private static SpireNetModel? _maskModel;
+    private static TrainingMasks? _masks;
+    private static ulong _maskHash;
+    private static int _maskDispatches;
+    private static int[] _maskBans = Array.Empty<int>();
     private static readonly SpireNetPredictionCache SpirePredictionCache = new();
     private static readonly CoopYieldGuard CoopYield = new();
     private static readonly ShopPotionPurchaseTracker ShopPotionTracker = new();
@@ -54,7 +63,10 @@ public static partial class PlayerAiMod
     private static bool _noModelForCharacter;
     private static string _snmLoadError = string.Empty;
     private static string _unsupportedRouteKey = string.Empty;
+    private const long ShownCardsMs = 1200, StuckMs = 15_000;
     private static string _lastWaitNote = string.Empty;
+    private static ulong _shownCards;
+    private static long _shownCardsSinceMs;
     private static readonly Dictionary<string, CardModel?> UnknownCardModels = new(StringComparer.Ordinal);
     private static readonly NeutralEvaluation Neutral = new();
     private static bool _spireHooksInstalled;
@@ -97,12 +109,12 @@ public static partial class PlayerAiMod
 
             _spireFrameSource = new FrameSource(spireVocabJson, catalogHash, engLocJson, initialResetFlags);
             _spireScanner = new Scanner(_spireFrameSource);
-            GD.Print($"[Sts2AiAutoPlay] SpireNet pure-.NET engine ready (vocab=0x{unchecked((uint)_spireFrameSource.Vocab.Hash):X8}, rf={_spireFrameSource.EffectiveResetFlags}, drawHooks={DrawKnowledgeTracker.IsFullyInstalled})");
+            GD.Print($"[Sts2SpireSpirit] SpireNet pure-.NET engine ready (vocab=0x{unchecked((uint)_spireFrameSource.Vocab.Hash):X8}, rf={_spireFrameSource.EffectiveResetFlags}, drawHooks={DrawKnowledgeTracker.IsFullyInstalled})");
             DebugLog.Print("Debug logging is enabled");
         }
         catch (Exception ex)
         {
-            GD.PrintErr($"[Sts2AiAutoPlay] SpireNet init failed: {ex.Message}");
+            GD.PrintErr($"[Sts2SpireSpirit] SpireNet init failed: {ex.Message}");
             _spireFrameSource = null;
             _spireScanner = null;
         }
@@ -254,15 +266,15 @@ public static partial class PlayerAiMod
         if (state != SnmLoadState.Ready || cached == null)
         {
             _snmLoadError = $"Failed loading SpireNet {displayName}: {loadErr}";
-            GD.PrintErr($"[Sts2AiAutoPlay] {_snmLoadError}");
+            GD.PrintErr($"[Sts2SpireSpirit] {_snmLoadError}");
             return false;
         }
 
         _activeSnm = cached;
         _activeSnmKey = cacheKey;
-        _activeSnmTag = $"SpireNet:{displayName}";
+        _activeSnmTag = $"Dread:{displayName}";
         _spireFrameSource?.SetResetFlags(cached.ResetFlags);
-        GD.Print($"[Sts2AiAutoPlay] Active SpireNet model -> {displayName} (char={characterKey ?? "default"}, d={cached.DModel}, layers={cached.NLayers}, rf={cached.ResetFlags})");
+        GD.Print($"[Sts2SpireSpirit] Active SpireNet model -> {displayName} (char={characterKey ?? "default"}, d={cached.DModel}, layers={cached.NLayers}, rf={cached.ResetFlags})");
         return true;
     }
 
@@ -279,6 +291,7 @@ public static partial class PlayerAiMod
         _lastViewedCardRewardAlts = null;
         SkippedCardRewards.Clear();
         SpireCycleGuard.Reset();
+        _maskModel = null;
         ShopPotionTracker.Reset();
         Neutral.Reset();
         CoopYield.Reset();
@@ -782,6 +795,28 @@ public static partial class PlayerAiMod
         return bans;
     }
 
+    /// <summary>
+    /// The masks a network was trained and measured with. The screen is polled, so a state is observed once, until a move was sent and
+    /// the screen changed; a state that a third move did not change is observed again, which bans that move on a menu.
+    /// </summary>
+    private static int[] ObserveTrainingMasks(SpireNetModel model, TrainingMaskIds ids, SpireNetFrame frame, ulong hash, int episode)
+    {
+        if (!ReferenceEquals(_maskModel, model))
+        {
+            _maskModel = model;
+            _masks = new TrainingMasks(ids);
+            _maskHash = 0;
+            _maskDispatches = 0;
+        }
+        if (hash != _maskHash || _maskDispatches >= 3)
+        {
+            _maskBans = _masks!.Observe(frame, model, episode);
+            _maskHash = hash;
+            _maskDispatches = 0;
+        }
+        return _maskBans;
+    }
+
     private static SpireNetPrediction TryApplySafePoisonLethalOverride(
         Decision decision,
         SpireNetFrame parsedFrame,
@@ -1013,6 +1048,7 @@ public static partial class PlayerAiMod
         {
             _overlay?.UpdateHeader(_mode, delaySec, string.Empty);
             _overlay?.SetDecisionTransition($"Scan wait: {ex.Message}");
+            LogOnce("Scan failed", ex);
             return true;
         }
 
@@ -1023,24 +1059,28 @@ public static partial class PlayerAiMod
 
         if (scan.State == ScanState.Busy)
         {
-            if (_mode == AiModMode.AutoFullRun
-                && !SaveLoadTracker.IsInSettleGrace(clock.ElapsedMilliseconds)
-                && actionTimer.Elapsed.TotalSeconds >= delaySec
-                && TryAdvanceNonDecisionUi())
+            long now = clock.ElapsedMilliseconds;
+            bool auto = _mode == AiModMode.AutoFullRun
+                || (_mode == AiModMode.AutoCombat && CombatManager.Instance?.IsInProgress == true);
+            bool step = _stepOnceRequested && _pendingManualActionId < 0;
+            if ((step || (auto && actionTimer.Elapsed.TotalSeconds >= delaySec))
+                && !SaveLoadTracker.IsInSettleGrace(now)
+                && TryAdvanceNonDecisionUi(now, atOnce: step))
             {
+                _stepOnceRequested = false;
                 actionTimer.Restart();
                 return true;
             }
-            long now = clock.ElapsedMilliseconds;
             if (getNotReadySince() < 0) setNotReadySince(now);
             _overlay?.UpdateHeader(_mode, delaySec, string.Empty);
-            bool longWait = now - getNotReadySince() >= 2000;
+            long waited = now - getNotReadySince();
             // Keeps the last evaluation readable; only the recommendations are greyed out.
-            _overlay?.SetDecisionTransition(longWait ? strings.StatusWaiting : strings.StatusTransition);
-            if (longWait && scan.Note != _lastWaitNote)
+            _overlay?.SetDecisionTransition(waited >= 2000 ? strings.StatusWaiting : strings.StatusTransition);
+            if (auto && waited >= StuckMs && scan.Note != _lastWaitNote)
             {
+                // So that the game's log tells which screen has stopped the automatic play.
                 _lastWaitNote = scan.Note;
-                DebugLog.Print($"Waiting for a decision: {scan.Note}");
+                GD.Print($"[Sts2SpireSpirit] No move for {waited / 1000} s: {scan.Note}, on top {ActiveScreenContext.Instance.GetCurrentScreen()?.GetType().Name}");
             }
             return true;
         }
@@ -1147,17 +1187,21 @@ public static partial class PlayerAiMod
             {
                 _overlay?.SetDecisionTransition($"Encode wait: {ex.Message}");
             }
+            LogOnce("Encoding failed", ex);
             return true;
         }
 
         ulong frameHash = FrameSource.ContentHash(frameBytes);
         SpireNetFrame parsedFrame = SpireNetFrame.Parse(frameBytes);
         SpireNetRoomKey roomKey = SpireNetCycleGuard.ExtractRoomKey(parsedFrame, _spireScanner.Episode);
-        List<int> extraBans = BuildSpireNetExtraBans(scan.Decision, run, localPlayer, scan.LocalSeat);
+        TrainingMaskIds? trained = isMultiplayer ? null : _activeSnm.MaskIds;
+        List<int> extraBans = trained != null ? new List<int>() : BuildSpireNetExtraBans(scan.Decision, run, localPlayer, scan.LocalSeat);
         // Co-op shared vote screens (Map, Shared Event, Treasure Relic) legitimately revisit hashes as
         // teammates change votes while waiting, so never record or ban them in the menu cycle guard.
         int[] bannedActions = (scan.Preview || isSharedCoopVote)
             ? SpireNetCycleGuard.FilterExtraBans(extraBans, parsedFrame.NActions)
+            : trained != null
+            ? ObserveTrainingMasks(_activeSnm, trained, parsedFrame, frameHash, _spireScanner.Episode)
             : SpireCycleGuard.Observe(
                 frameHash,
                 roomKey,
@@ -1275,7 +1319,7 @@ public static partial class PlayerAiMod
             CoopYield.Reset();
         }
 
-        if (!shouldYieldToTeammate)
+        if (!shouldYieldToTeammate && trained == null)
         {
             displayPred = TryApplySafePoisonLethalOverride(scan.Decision, parsedFrame, run, scan.LocalSeat, displayPred);
         }
@@ -1358,7 +1402,12 @@ public static partial class PlayerAiMod
             _lastSpireDispatchedHash = frameHash;
             _lastSpireDispatchedAction = chosen;
             _lastSpireDispatchedAtMs = nowMs;
-            if (!isSharedCoopVote)
+            if (trained != null)
+            {
+                _masks!.Record(parsedFrame, chosen);
+                _maskDispatches++;
+            }
+            else if (!isSharedCoopVote)
             {
                 SpireCycleGuard.RecordDispatched(frameHash, chosen, parsedFrame.InCombat, parsedFrame.Kind);
             }
@@ -1440,9 +1489,13 @@ public static partial class PlayerAiMod
 
     private static (string Text, bool IsError) WithModeWarning(RunState run, HudStrings strings, string banner, bool isError)
     {
-        // A custom run can report GameMode.Standard.
-        bool standard = run.GameMode == GameMode.Standard && !run.IsCustomGame;
-        if (standard || (isError && banner.Length > 0))
+        // The networks play Dread and Standard; a custom run can report either mode.
+        bool trained = run.GameMode is GameMode.Standard or GameMode.Dread && !run.IsCustomGame;
+        if (_overlay != null)
+        {
+            _overlay.RoughWin = run.GameMode != GameMode.Dread;
+        }
+        if (trained || (isError && banner.Length > 0))
         {
             return (banner, isError);
         }
@@ -1501,7 +1554,7 @@ public static partial class PlayerAiMod
                 genBefore.RoomToken,
                 genBefore.TotalFloor))
             {
-                GD.Print($"[Sts2AiAutoPlay] Ignored transient action failure during SL/reload ({decision.Kind} {action.Verb})");
+                GD.Print($"[Sts2SpireSpirit] Ignored transient action failure during SL/reload ({decision.Kind} {action.Verb})");
             }
             else
             {
@@ -1517,11 +1570,11 @@ public static partial class PlayerAiMod
                 genBefore.RoomToken,
                 genBefore.TotalFloor))
             {
-                GD.Print($"[Sts2AiAutoPlay] Ignored transient action exception during SL/reload: {ex.Message}");
+                GD.Print($"[Sts2SpireSpirit] Ignored transient action exception during SL/reload: {ex.Message}");
             }
             else
             {
-                GD.PrintErr($"[Sts2AiAutoPlay] SpireNet action {actionIndex} threw: {ex.Message}");
+                GD.PrintErr($"[Sts2SpireSpirit] SpireNet action {actionIndex} threw: {ex.Message}");
                 HandleSpireNetFailure(ex.Message);
             }
         }
@@ -1541,7 +1594,7 @@ public static partial class PlayerAiMod
                 _mode = AiModMode.Advisor;
             }
             _pauseBanner = HudLocalization.Current.StatusAutoPaused(MaxConsecutiveFailures, message);
-            GD.PrintErr($"[Sts2AiAutoPlay] {_pauseBanner}");
+            GD.PrintErr($"[Sts2SpireSpirit] {_pauseBanner}");
         }
     }
 
@@ -1558,17 +1611,38 @@ public static partial class PlayerAiMod
         return runState.Players.FirstOrDefault();
     }
 
-    private static bool TryAdvanceNonDecisionUi()
+    /// <summary>
+    /// Screens that ask nothing and only wait for a click: tutorials, the cards Pandora's Box has made, the lines of an
+    /// Ancient. Whatever else lies on top was opened by the player and is left alone.
+    /// </summary>
+    private static bool TryAdvanceNonDecisionUi(long nowMs, bool atOnce) => ActiveScreenContext.Instance.GetCurrentScreen() switch
     {
-        Node? root = (Engine.GetMainLoop() as SceneTree)?.Root;
-        Node? eventRoom = root?.GetNodeOrNull("/root/Game/RootSceneContainer/Run/RoomContainer/EventRoom");
-        if (eventRoom == null || !GodotObject.IsInstanceValid(eventRoom))
+        NFtue => Assist.TryDismissFtueModal(),
+        NSimpleCardsViewScreen cards => TryConfirmShownCards(cards, nowMs, atOnce),
+        NEventRoom room => TryAdvanceDialogue(room),
+        _ => false,
+    };
+
+    // The new cards stay in view for a moment, however fast the automatic play is set.
+    private static bool TryConfirmShownCards(NSimpleCardsViewScreen screen, long nowMs, bool atOnce)
+    {
+        if (_shownCards != screen.GetInstanceId())
+        {
+            _shownCards = screen.GetInstanceId();
+            _shownCardsSinceMs = nowMs;
+        }
+        NButton? confirm = screen.GetNodeOrNull<NButton>("ConfirmButton");
+        if ((!atOnce && nowMs - _shownCardsSinceMs < ShownCardsMs) || confirm is not { IsEnabled: true } || !confirm.IsVisibleInTree())
         {
             return false;
         }
+        confirm.ForceClick();
+        return true;
+    }
 
-        NAncientEventLayout? ancientLayout = FindFirstNode<NAncientEventLayout>(eventRoom);
-        if (ancientLayout == null || !GodotObject.IsInstanceValid(ancientLayout))
+    private static bool TryAdvanceDialogue(NEventRoom room)
+    {
+        if (room.Layout is not NAncientEventLayout ancientLayout || !GodotObject.IsInstanceValid(ancientLayout))
         {
             return false;
         }
@@ -1593,25 +1667,15 @@ public static partial class PlayerAiMod
         return false;
     }
 
-    private static T? FindFirstNode<T>(Node? start) where T : Node
+    // The loop tries again a few times a second; one trace of each failure is enough.
+    private static void LogOnce(string what, Exception ex)
     {
-        if (start == null || !GodotObject.IsInstanceValid(start))
+        string trace = ex.ToString();
+        if (trace != _lastLoopError)
         {
-            return null;
+            _lastLoopError = trace;
+            GD.PrintErr($"[Sts2SpireSpirit] {what}: {trace}");
         }
-        if (start is T result)
-        {
-            return result;
-        }
-        foreach (Node child in start.GetChildren())
-        {
-            T? found = FindFirstNode<T>(child);
-            if (found != null)
-            {
-                return found;
-            }
-        }
-        return null;
     }
 
     private static void FindAllNodes<T>(Node node, List<T> found) where T : Node

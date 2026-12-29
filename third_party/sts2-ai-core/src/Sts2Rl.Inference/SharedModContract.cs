@@ -7,11 +7,11 @@ namespace Sts2Rl.Inference;
 /// </summary>
 public static class SharedModContract
 {
-    public const string AutoPlayModId = "Sts2AiAutoPlay";
+    public const string AutoPlayModId = "Sts2SpireSpirit";
     public const string TeammateModId = "Sts2AiTeammate";
-    public const string SharedObsHarmonyId = "sts2rl.spireobs.capture";
+    public const string SharedObsHarmonyId = "sts2dreadai.spireobs.capture";
 
     public const string VocabAssetPath = "data/spirenet/vocab.json";
-    public const string EnglishLocalizationAssetPath = "data/spirenet/fair-localization-eng.json";
-    public const int DefaultCatalogHash = -1799481386;
+    public const string EnglishLocalizationAssetPath = "data/spirenet/english.txt";
+    public const int DefaultCatalogHash = 435026937;
 }

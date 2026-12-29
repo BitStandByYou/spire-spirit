@@ -1,0 +1,38 @@
+[h1]Spire Spirit[/h1]
+
+An AI that plays Slay the Spire 2, trained in Dread mode. A small panel at the top right shows what it would play next. If you would rather watch, let it play the whole run.
+
+[b]This version plays the Ironclad[/b], in Dread and in Standard mode (A10). Other characters will follow when they are ready.
+
+[h2]How often it wins[/h2]
+[table]
+[tr][th]Ironclad[/th][th]SpireNet v2.2 (the model it started from)[/th][th]Spire Spirit[/th][/tr]
+[tr][td]Dread[/td][td]37.7%[/td][td][b]72.9%[/b][/td][/tr]
+[tr][td]Standard, A10[/td][td]93.7%[/td][td][b]97.2%[/b][/td][/tr]
+[/table]
+Both models played the same 10,000 seeds in each mode. Game version v0.115.0, no save and load, no search, no look at the random seed.
+
+[h2]How to use it[/h2]
+[list]
+[*] [b]Advice[/b]: marks the card or button it would choose; you play. Click a line in the panel to play it at once.
+[*] [b]Auto fight[/b]: it plays the fights, you choose cards, paths and shops.
+[*] [b]Auto run[/b]: it plays everything.
+[*] F10 folds the panel down to a gold-framed win rate button in the top bar; click it to unfold. Drag the panel to move it, double-click to put it back.
+[/list]
+Keys: F7 one move, F8 mode, F9 speed, F10 fold or unfold.
+
+[h2]Before you subscribe[/h2]
+[list]
+[*] Needs game version v0.115.0 or newer.
+[*] The model trained in Dread only. It plays Standard mode well too, but there the win rate on the panel is a rough guide.
+[*] Single player only. It has not been trained for Daily or Blitz, where its advice and win rate may be off.
+[*] The model is part of the mod: no extra download, no network access.
+[*] It only uses what you can see on the screen. It does not know the order of the draw pile.
+[/list]
+
+[h2]Credits[/h2]
+[list]
+[*] The model was trained on from [url=https://github.com/YuuLuo/spirenet]SpireNet[/url] v2.2. The code that reads the game and the look of the panel come from [url=https://github.com/YuuLuo/spire-advisor]spire-advisor[/url]. Both by YuuLuo, MIT License.
+[*] The mod is based on [url=https://github.com/lithegreat/sts2-ai]sts2-ai[/url] by lithegreat, GPL-3.0-or-later. This mod is GPL-3.0-or-later too.
+[*] Source code: [url=https://github.com/Roushelfy/spire-spirit]https://github.com/Roushelfy/spire-spirit[/url]
+[/list]

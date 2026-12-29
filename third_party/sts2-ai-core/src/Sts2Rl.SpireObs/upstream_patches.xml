@@ -411,4 +411,12 @@ using System.Security.Cryptography;
     }]]></Replace>
     </Edit>
   </Patch>
+  <Patch Source="src/Game/DrawKnowledgeTracker.cs" Link="Game/DrawKnowledgeTracker.cs">
+    <Edit Reason="Own Harmony id: rolling back never touches the hooks of SpireAdvisor or sts2-ai installed beside this mod">
+      <Find><![CDATA[
+    private const string HarmonyId = "yuuluo.spireadvisor.drawknowledge";]]></Find>
+      <Replace><![CDATA[
+    private const string HarmonyId = "sts2dreadai.drawknowledge";]]></Replace>
+    </Edit>
+  </Patch>
 </UpstreamPatches>

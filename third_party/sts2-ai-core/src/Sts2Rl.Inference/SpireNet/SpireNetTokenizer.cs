@@ -584,7 +584,7 @@ internal static class SpireNetTokenizer
             cond[2 + s] = frame.GetCell(TSeats, s, SeatColCharId);
         }
 
-        return new SpireNetSample
+        var sample = new SpireNetSample
         {
             Types = types,
             Raw = raw,
@@ -596,6 +596,127 @@ internal static class SpireNetTokenizer
             NKids = nKids,
             NVars = nVars,
             NActions = nActions,
+        };
+        return model.MapAhead ? MapAhead(sample, L) : sample;
+    }
+
+    private const int MapAheadMaxNodes = 256; // a larger map stays whole
+
+    /// <summary>
+    /// <c>map_tokens = "ahead"</c> (port of <c>spire/tokenize.py map_ahead</c>): the sample without the MAP_NODE tokens the player
+    /// cannot reach any more, the kids and vars of those and their edges; what named one of them names nothing.
+    /// A node stays if a path leads to it from the CURRENT or a REACHABLE one (or it is one), if it is a boss, or if an action, option
+    /// or reference names it. The whole map stays without a CURRENT or REACHABLE node, and where a REACHABLE one is no neighbour of
+    /// the CURRENT one (free travel: paths say nothing then).
+    /// </summary>
+    internal static SpireNetSample MapAhead(SpireNetSample s, SpireNetLayoutMeta L)
+    {
+        int t = s.NTokens, k = s.NKids, v = s.NVars, n = s.NRows, w = s.Width;
+        int[] cols = L.SlotCols[EntMapNode];
+        int state = Array.IndexOf(cols, MapNodeColState), flags = Array.IndexOf(cols, MapNodeColFlags);
+        if (state < 0 || flags < 0) throw new NotSupportedException("The layout has no slot for a map node's state and flags.");
+
+        var node = new bool[t];
+        var keep = new bool[t];
+        var isCurrent = new bool[t];
+        var isNext = new bool[t];
+        int nNodes = 0;
+        bool anyCurrent = false, anyNext = false;
+        for (int i = 0; i < t; i++)
+        {
+            if (s.Types[i] != EntMapNode) continue;
+            node[i] = true;
+            nNodes++;
+            int st = s.Raw[i * w + state];
+            if (st == MapNodeStateCurrent) { isCurrent[i] = true; anyCurrent = true; }
+            if (st == MapNodeStateReachable) { isNext[i] = true; anyNext = true; }
+            keep[i] = isCurrent[i] || isNext[i];
+        }
+        if (!(anyCurrent || anyNext) || nNodes > MapAheadMaxNodes) return s;
+
+        int nEdges = s.NEdges;
+        var beside = new bool[t]; // the CURRENT node's neighbours
+        for (int e = 0; e < nEdges; e++)
+        {
+            if (s.Edges[e * 3 + 2] != 0) continue;
+            int from = s.Edges[e * 3], to = s.Edges[e * 3 + 1];
+            if ((uint)from >= (uint)t || (uint)to >= (uint)t || !node[from] || !node[to]) return s;
+            if (isCurrent[from]) beside[to] = true;
+        }
+        if (anyCurrent)
+        {
+            for (int i = 0; i < t; i++) if (isNext[i] && !beside[i]) return s;
+        }
+        for (bool grown = true; grown;)
+        {
+            grown = false;
+            for (int e = 0; e < nEdges; e++)
+            {
+                if (s.Edges[e * 3 + 2] != 0) continue;
+                int from = s.Edges[e * 3], to = s.Edges[e * 3 + 1];
+                if (keep[from] && !keep[to]) { keep[to] = true; grown = true; }
+            }
+        }
+        for (int i = 0; i < t; i++) if (node[i] && (s.Raw[i * w + flags] & MapNodeFlagBossMask) != 0) keep[i] = true;
+        for (int r = 0; r < n; r++)
+        {
+            for (int c = r >= t + k + v ? 0 : 1; c < 3; c++)
+            {
+                int to = s.Rel[r * 3 + c];
+                if ((uint)to < (uint)t) keep[to] = true;
+            }
+        }
+
+        var num = new int[n]; // the new row of every row, -1 = gone
+        int left = 0, leftT = 0, leftK = 0, leftV = 0;
+        for (int r = 0; r < n; r++)
+        {
+            bool gone;
+            if (r < t) gone = node[r] && !keep[r];
+            else if (r < t + k + v)
+            {
+                int own = s.Rel[r * 3];
+                gone = (uint)own < (uint)t && node[own] && !keep[own];
+            }
+            else gone = false;
+            num[r] = gone ? -1 : left++;
+            if (gone) continue;
+            if (r < t) leftT++;
+            else if (r < t + k) leftK++;
+            else if (r < t + k + v) leftV++;
+        }
+        if (left == n) return s;
+
+        var types = new int[left];
+        var raw = new short[left * w];
+        var rel = new int[left * 3];
+        for (int r = 0; r < n; r++)
+        {
+            int to = num[r];
+            if (to < 0) continue;
+            types[to] = s.Types[r];
+            Array.Copy(s.Raw, r * w, raw, to * w, w);
+            for (int c = 0; c < 3; c++)
+            {
+                int x = s.Rel[r * 3 + c];
+                rel[to * 3 + c] = (uint)x < (uint)n ? num[x] : x;
+            }
+        }
+        int edgesLeft = 0;
+        for (int e = 0; e < nEdges; e++) if (num[s.Edges[e * 3]] >= 0 && num[s.Edges[e * 3 + 1]] >= 0) edgesLeft++;
+        var edges = new int[edgesLeft * 3];
+        for (int e = 0, o = 0; e < nEdges; e++)
+        {
+            int a = num[s.Edges[e * 3]], b = num[s.Edges[e * 3 + 1]];
+            if (a < 0 || b < 0) continue;
+            edges[o++] = a;
+            edges[o++] = b;
+            edges[o++] = s.Edges[e * 3 + 2];
+        }
+        return new SpireNetSample
+        {
+            Types = types, Raw = raw, Rel = rel, Edges = edges, Cond = s.Cond, Width = w,
+            NTokens = leftT, NKids = leftK, NVars = leftV, NActions = s.NActions,
         };
     }
 
