@@ -11,7 +11,25 @@ An AI mod for *Slay the Spire 2*. A small panel at the top right shows what it w
 
 Both models played the same 10,000 seeds in each mode. Game version v0.115.0, no save and load, no search, no look at the random seed. The AI only uses what is visible on the screen; it does not know the order of the draw pile.
 
-This is the source code of the mod. It is a modified version of [sts2-ai](https://github.com/lithegreat/sts2-ai) v0.3.5 by lithegreat. The first commit holds the upstream files as they were, the later commits are our changes.
+This is the source code of the mod; the ready-to-play version is under [Releases](https://github.com/Roushelfy/spire-spirit/releases/latest). It is a modified version of [sts2-ai](https://github.com/lithegreat/sts2-ai) v0.3.5 by lithegreat. The first commit holds the upstream files as they were, the later commits are our changes.
+
+## Install
+
+You do not have to build anything to play:
+
+1. In Steam, right-click the game → Properties → Game Versions & Betas, select `public-beta` and let it update. The mod needs v0.115.0 or newer, and Dread mode is only on this branch for now.
+2. Download the zip that starts with `SpireSpirit` (about 39 MB) from [Releases](https://github.com/Roushelfy/spire-spirit/releases/latest). The Ironclad model is inside. You do not need the `Source code` files next to it.
+3. Unzip it and put the whole `Sts2SpireSpirit` folder into the game's `mods` folder; create `mods` if it is not there. Right-click the game in Steam → Manage → Browse local files opens the place:
+   - Windows and Linux: `mods` sits in the same folder as the game program `SlayTheSpire2`.
+   - Mac: right-click `SlayTheSpire2.app` → Show Package Contents; `mods` goes into `Contents/MacOS`.
+4. Start the game. The first time it asks "Load Mods?". Choose "Load Mods": the game closes, and the mod is there when you open it again.
+5. Start a run with the Ironclad. The panel is at the top right.
+
+It starts in Advice mode: it recommends and leaves the clicking to you. F7 plays one step, F8 changes the mode, F9 the speed, F10 folds or opens the panel. SpireAdvisor and sts2-ai use the same keys; if you have one of them as well, keep only one on in the game's Mod Settings.
+
+With mods on, the game uses a separate copy of your saves; the normal ones stay as they are. To update, delete the old `Sts2SpireSpirit` folder before you put in the new one. To uninstall, delete that folder.
+
+Tested on a Mac so far. If something goes wrong on Windows or Linux, please open an [issue](https://github.com/Roushelfy/spire-spirit/issues).
 
 ## What is different from upstream
 
@@ -40,7 +58,7 @@ python3 scripts/package.py --model IRONCLAD.snm --out FOLDER
 
 The last command builds the mod, checks it against the Workshop rules and puts the result into `FOLDER/content`. It uploads nothing. Copy `content` to `mods/Sts2SpireSpirit` in the game folder to use it.
 
-`IRONCLAD.snm` is the model. It is not in the repository; take it from the `models` folder of the installed mod. `python/sts2_export/export_spirenet.py` exports your own weights and needs the Python code of [SpireNet](https://github.com/YuuLuo/spirenet).
+`IRONCLAD.snm` is the model. It is not in the repository; take it from the `models` folder in the zip under [Releases](https://github.com/Roushelfy/spire-spirit/releases/latest). `python/sts2_export/export_spirenet.py` exports your own weights and needs the Python code of [SpireNet](https://github.com/YuuLuo/spirenet).
 
 ## Credits
 
