@@ -39,6 +39,7 @@ public static partial class PlayerAiMod
     private static bool _isExecuting;
     private static bool _stepOnceRequested;
     private static int _pendingManualActionId = -1;
+    private static ulong _displayedState, _pendingManualState; // the screen the panel's rows belong to, and the one a click was made on
     private static bool _wasInRun;
 
     private static bool _prevF7;
@@ -93,6 +94,7 @@ public static partial class PlayerAiMod
             _mode = AiModMode.Advisor;
         }
         _pendingManualActionId = actionId;
+        _pendingManualState = _displayedState;
         _stepOnceRequested = true;
         _pauseBanner = string.Empty;
         CircuitBreaker.Reset();

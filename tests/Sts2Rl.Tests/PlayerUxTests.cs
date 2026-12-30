@@ -524,6 +524,26 @@ internal static partial class Program
             "Usable lone Entropic Brew must allow discarding other potions while banning discarding itself.");
     }
 
+    private static void SkippedPackTest()
+    {
+        // Skipped as the network wanted: closed on every later look, until something has changed its mind.
+        var pack = new SkippedPack();
+        Assert(pack.LeaveAlone, "A pack that was just skipped must not be proposed again.");
+        pack.Answer(networkWouldSkip: true);
+        pack.Answer(networkWouldSkip: true);
+        Assert(pack.LeaveAlone, "A pack the network would skip again must stay closed.");
+        pack.Answer(networkWouldSkip: false);
+        Assert(!pack.LeaveAlone, "A pack the network would now take a card from must be proposed again.");
+        pack.Answer(networkWouldSkip: true);
+        Assert(pack.LeaveAlone, "And closed again when it no longer would.");
+
+        // Skipped against the advice (or the look back contradicts the screen): never proposed again, so there is no way to go round.
+        var refused = new SkippedPack();
+        refused.Answer(networkWouldSkip: false);
+        refused.Answer(networkWouldSkip: false);
+        Assert(refused.LeaveAlone, "A pack the player decided against must stay closed.");
+    }
+
     private static void UxGuardRulesTest()
     {
         // 1. BOWLER_HAT / DRAGON_FRUIT must ban GoldReward until relic is claimed (unless ECTOPLASM is owned).

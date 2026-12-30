@@ -35,14 +35,7 @@ namespace Sts2AiAutoPlay;
 
 public static partial class PlayerAiMod
 {
-    private sealed class SkippedCardRewardEntry
-    {
-        public List<CardCreationResult> SeenOptions { get; init; } = new();
-        public List<CardRewardAlternative> SeenAlternatives { get; init; } = new();
-        public Dictionary<string, int> MutatingRelics { get; init; } = new(StringComparer.OrdinalIgnoreCase);
-        public string CheckedStateSig { get; set; } = string.Empty;
-        public bool Unblocked { get; set; }
-    }
+    private sealed record SkippedCardReward(SkippedPack Pack, List<CardCreationResult> Cards);
 
     private static readonly SpireNetCycleGuard SpireCycleGuard = new();
     private static SpireNetModel? _maskModel;
@@ -53,7 +46,9 @@ public static partial class PlayerAiMod
     private static readonly SpireNetPredictionCache SpirePredictionCache = new();
     private static readonly CoopYieldGuard CoopYield = new();
     private static readonly ShopPotionPurchaseTracker ShopPotionTracker = new();
-    private static readonly Dictionary<CardReward, SkippedCardRewardEntry> SkippedCardRewards = new();
+    private static readonly Dictionary<CardReward, SkippedCardReward> SkippedCardRewards = new();
+    private static ulong _skippedPacksCheckedAt;
+    private static ulong _shopState, _shopLeftWithoutRemoval;
 
     private static FrameSource? _spireFrameSource;
     private static Scanner? _spireScanner;
@@ -74,10 +69,8 @@ public static partial class PlayerAiMod
     private static ulong _lastSpireDispatchedHash;
     private static int _lastSpireDispatchedAction = -1;
     private static long _lastSpireDispatchedAtMs;
-    private static RewardsSet? _trackedRewardsSet;
     private static CardReward? _lastViewedCardReward;
-    private static List<CardCreationResult>? _lastViewedCardRewardOptions;
-    private static List<CardRewardAlternative>? _lastViewedCardRewardAlts;
+    private static List<CardCreationResult>? _lastViewedCardRewardCards;
 
     private static void InitSpireNetSubsystem(ModStorage storage)
     {
@@ -285,11 +278,10 @@ public static partial class PlayerAiMod
         _lastSpireDispatchedHash = 0;
         _lastSpireDispatchedAction = -1;
         _lastSpireDispatchedAtMs = 0;
-        _trackedRewardsSet = null;
-        _lastViewedCardReward = null;
-        _lastViewedCardRewardOptions = null;
-        _lastViewedCardRewardAlts = null;
+        ForgetViewedCardReward();
         SkippedCardRewards.Clear();
+        _skippedPacksCheckedAt = 0;
+        _shopState = _shopLeftWithoutRemoval = 0;
         SpireCycleGuard.Reset();
         _maskModel = null;
         ShopPotionTracker.Reset();
@@ -299,164 +291,148 @@ public static partial class PlayerAiMod
         _overlay?.ResetEvaluation();
     }
 
-    private static string ComputeRewardRecheckSignature(Player player)
+    private static void ForgetViewedCardReward()
     {
-        var relicPart = string.Join(",", player.Relics.Select(r => $"{r.Id.Entry}:{r.DisplayAmount}"));
-        var deckPart = string.Join(",", player.Deck.Cards.Select(DeckWhatIf.KeyOf));
-        return relicPart + "|" + deckPart;
+        _lastViewedCardReward = null;
+        _lastViewedCardRewardCards = null;
     }
 
-    private static List<string> CollectOwnedRelicIds(Player player)
-    {
-        var ids = new List<string>(player.Relics.Count);
-        for (int i = 0; i < player.Relics.Count; i++)
-        {
-            ids.Add(player.Relics[i].Id.Entry);
-        }
-        return ids;
-    }
-
-    private static void RecordSkippedCardReward(CardReward reward, Player localPlayer)
-    {
-        List<string> ownedRelics = CollectOwnedRelicIds(localPlayer);
-        SkippedCardRewards[reward] = new SkippedCardRewardEntry
-        {
-            SeenOptions = ReferenceEquals(reward, _lastViewedCardReward) && _lastViewedCardRewardOptions != null
-                ? new List<CardCreationResult>(_lastViewedCardRewardOptions)
-                : new List<CardCreationResult>(),
-            SeenAlternatives = ReferenceEquals(reward, _lastViewedCardReward) && _lastViewedCardRewardAlts != null
-                ? new List<CardRewardAlternative>(_lastViewedCardRewardAlts)
-                : new List<CardRewardAlternative>(),
-            MutatingRelics = UxGuardRules.CountMutatingRelics(ownedRelics),
-            CheckedStateSig = ComputeRewardRecheckSignature(localPlayer),
-            Unblocked = false,
-        };
-    }
-
-    private static bool PreInferSkippedCardRewardWantsSkip(
+    /// <summary>
+    /// Whether the network would skip a pack it has seen if it opened it once more now; null when that cannot be told yet. Encodes the
+    /// screen that would open and shows nothing. The cards stay as they were seen, because the game applies new relics only to a pack
+    /// that was never opened; the choices next to them (sacrifice, reroll) are those of now.
+    /// </summary>
+    private static async Task<bool?> WouldSkipCardRewardAsync(
         CardReward reward,
-        SkippedCardRewardEntry entry,
+        List<CardCreationResult> cards,
         Decision rewardDecision,
-        int localSeat)
+        int localSeat,
+        TrainingMasks? masks)
     {
-        if (_spireFrameSource == null || _activeSnm == null || _spireScanner == null
-            || rewardDecision.Episode == null
-            || entry.SeenOptions.Count == 0
-            || entry.SeenAlternatives.Count == 0)
+        if (_spireFrameSource == null || _activeSnm is not { } model || _spireScanner == null || rewardDecision.Episode == null)
         {
-            return false;
+            return null;
         }
         try
         {
-            Decision preDecision = SpireAdvisor.SpireObsBridge.BuildCardRewardPreInferDecision(
-                reward, entry.SeenOptions, entry.SeenAlternatives, rewardDecision.Episode, localSeat);
-            if (preDecision.Actions.Count == 0)
+            Decision pack = SpireAdvisor.SpireObsBridge.BuildCardRewardPreInferDecision(
+                reward, cards, CardRewardAlternative.Generate(reward), rewardDecision.Episode, localSeat);
+            SpireNetFrame frame = SpireNetFrame.Parse(_spireFrameSource.Encode(pack, _spireScanner.Episode, _spireStepId, 0));
+            int[] bans = masks?.CardPackBans(frame) ?? Array.Empty<int>();
+            SpireNetPrediction pred = await Task.Run(() => model.Predict(frame, bans));
+            if (pred.BestAction < 0 || pred.BestAction >= pack.Actions.Count)
             {
-                return false;
+                return null;
             }
-            byte[] preBytes = _spireFrameSource.Encode(preDecision, _spireScanner.Episode, _spireStepId, 0);
-            SpireNetPrediction prePred = _activeSnm.Predict(SpireNetFrame.Parse(preBytes));
-            if (prePred.BestAction < 0 || prePred.BestAction >= preDecision.Actions.Count)
-            {
-                return false;
-            }
-            LegalAction best = preDecision.Actions[prePred.BestAction];
-            return best.Source.Kind == RefKind.CardRewardAlt
-                && string.Equals(best.Source.CardRewardAlt.OptionId, "Skip", StringComparison.OrdinalIgnoreCase);
+            return pack.Actions[pred.BestAction].Source is { Kind: RefKind.CardRewardAlt } choice
+                && string.Equals(choice.CardRewardAlt.OptionId, "Skip", StringComparison.OrdinalIgnoreCase);
         }
-        catch
+        catch (Exception ex)
         {
-            return false;
+            LogOnce("Looking back at a card pack failed", ex);
+            return null;
         }
     }
 
-    private static void TrackCardRewardSkipState(Decision decision, Player localPlayer, int localSeat)
+    /// <summary>
+    /// Follows card packs that are closed without taking a card, whoever makes the moves, so that <see cref="LoopBans"/> can keep them
+    /// from being proposed again and again (<see cref="SkippedPack"/>).
+    /// </summary>
+    private static async Task TrackSkippedCardRewardsAsync(Decision decision, int localSeat, ulong state, TrainingMasks? masks)
     {
         if (decision.Kind == DecisionKind.CardReward && decision.Context is CardRewardContext crc)
         {
             _lastViewedCardReward = crc.Reward;
-            _lastViewedCardRewardOptions = crc.Options.ToList();
-            _lastViewedCardRewardAlts = crc.Alternatives.ToList();
+            _lastViewedCardRewardCards = crc.Options.ToList();
             return;
         }
-
         if (decision.Kind == DecisionKind.Reward && decision.Context is RewardContext rc)
         {
-            if (!ReferenceEquals(rc.Set, _trackedRewardsSet))
+            List<Reward> offered = rc.Set.Rewards;
+            bool closed = _lastViewedCardReward is { SuccessfullySelected: false } last && offered.Contains(last);
+            if (closed)
             {
-                _trackedRewardsSet = rc.Set;
-                SkippedCardRewards.Clear();
-                _lastViewedCardReward = null;
-                _lastViewedCardRewardOptions = null;
-                _lastViewedCardRewardAlts = null;
+                SkippedCardRewards[_lastViewedCardReward!] = new SkippedCardReward(new SkippedPack(), _lastViewedCardRewardCards!);
             }
-            else
+            ForgetViewedCardReward();
+            if (!closed && state == _skippedPacksCheckedAt)
             {
-                // Returned from a CardReward screen to the same RewardsSet without picking a card -> mark skipped.
-                if (_lastViewedCardReward != null)
+                return;
+            }
+            _skippedPacksCheckedAt = state;
+            foreach ((CardReward reward, SkippedCardReward seen) in SkippedCardRewards.ToList())
+            {
+                if (reward.SuccessfullySelected)
                 {
-                    if (!_lastViewedCardReward.SuccessfullySelected
-                        && rc.Set.Rewards.Contains(_lastViewedCardReward))
-                    {
-                        RecordSkippedCardReward(_lastViewedCardReward, localPlayer);
-                    }
-                    _lastViewedCardReward = null;
-                    _lastViewedCardRewardOptions = null;
-                    _lastViewedCardRewardAlts = null;
+                    SkippedCardRewards.Remove(reward);
                 }
-
-                // If player acquired a relic or modified the deck on this same RewardsSet, re-check skipped CardRewards:
-                // mutating relics (Egg/Lens/Glitter/etc.) unblock immediately; non-mutating relics run 1-step pre-inference
-                // on the already-seen offers so the screen is never re-opened pointlessly if the model still skips.
-                if (SkippedCardRewards.Count > 0)
+                else if (offered.Contains(reward))
                 {
-                    string curSig = ComputeRewardRecheckSignature(localPlayer);
-                    Dictionary<string, int> curMutating = UxGuardRules.CountMutatingRelics(CollectOwnedRelicIds(localPlayer));
-                    List<CardReward>? toRemove = null;
-                    foreach (var kv in SkippedCardRewards)
+                    if (await WouldSkipCardRewardAsync(reward, seen.Cards, decision, localSeat, masks) is { } skips)
                     {
-                        CardReward cr = kv.Key;
-                        SkippedCardRewardEntry entry = kv.Value;
-                        if (cr.SuccessfullySelected || !rc.Set.Rewards.Contains(cr))
-                        {
-                            toRemove ??= new List<CardReward>();
-                            toRemove.Add(cr);
-                            continue;
-                        }
-                        if (entry.Unblocked || string.Equals(entry.CheckedStateSig, curSig, StringComparison.Ordinal))
-                        {
-                            continue;
-                        }
-                        if (UxGuardRules.HasNewMutatingRelic(entry.MutatingRelics, curMutating))
-                        {
-                            toRemove ??= new List<CardReward>();
-                            toRemove.Add(cr);
-                            continue;
-                        }
-                        entry.CheckedStateSig = curSig;
-                        if (!PreInferSkippedCardRewardWantsSkip(cr, entry, decision, localSeat))
-                        {
-                            entry.Unblocked = true;
-                        }
+                        seen.Pack.Answer(skips);
                     }
-                    if (toRemove != null)
+                    else
                     {
-                        for (int i = 0; i < toRemove.Count; i++)
-                        {
-                            SkippedCardRewards.Remove(toRemove[i]);
-                        }
+                        _skippedPacksCheckedAt = 0; // stays closed; asked again on the next tick
                     }
                 }
             }
             return;
         }
-
         if (decision.Kind != DecisionKind.Map)
         {
-            _lastViewedCardReward = null;
-            _lastViewedCardRewardOptions = null;
-            _lastViewedCardRewardAlts = null;
+            ForgetViewedCardReward();
         }
+        if (decision.Kind == DecisionKind.Combat)
+        {
+            SkippedCardRewards.Clear();
+        }
+    }
+
+    /// <summary>Remembers the shop in which the network opened the removal of a card only to leave it again.</summary>
+    private static void TrackShopRemoval(Decision decision, int wanted, ulong state)
+    {
+        if (decision.Kind == DecisionKind.Shop)
+        {
+            _shopState = state;
+        }
+        else if (decision.Context is CardSelectContext { Kind: CardSelectKind.DeckRemoval }
+            && wanted >= 0 && wanted < decision.Actions.Count && decision.Actions[wanted].Verb == Verb.Cancel)
+        {
+            _shopLeftWithoutRemoval = _shopState;
+        }
+    }
+
+    /// <summary>
+    /// Moves that only lead back to the same screen, also when the player makes them: a card pack that would be skipped again, a removal
+    /// the network would leave again, and the option of the Trial event that merely asks whether to give up the run.
+    /// </summary>
+    private static List<int> LoopBans(Decision decision, int localSeat, ulong state)
+    {
+        var bans = new List<int>();
+        var eventOptions = new List<EventOptionActionInfo>();
+        for (int i = 0; i < decision.Actions.Count; i++)
+        {
+            LegalAction a = decision.Actions[i];
+            if (a.Seat != localSeat || a.Verb != Verb.ChooseOption)
+            {
+                continue;
+            }
+            switch (a.Source.Kind)
+            {
+                case RefKind.Reward when a.Source.Reward is CardReward pack
+                    && SkippedCardRewards.TryGetValue(pack, out SkippedCardReward? seen) && seen.Pack.LeaveAlone:
+                case RefKind.ShopEntry when a.Source.ShopEntry is MerchantCardRemovalEntry && state == _shopLeftWithoutRemoval:
+                    bans.Add(i);
+                    break;
+                case RefKind.EventOption:
+                    eventOptions.Add(new EventOptionActionInfo(i, a.Source.EventOption.TextKey));
+                    break;
+            }
+        }
+        bans.AddRange(UxGuardRules.GetUnsafeEventOptionBans(eventOptions));
+        return bans;
     }
 
     private static PotionDiscardScene ToPotionDiscardScene(DecisionKind kind) => kind switch
@@ -570,33 +546,16 @@ public static partial class PlayerAiMod
         return false;
     }
 
-    private static List<int> BuildSpireNetExtraBans(Decision decision, RunState run, Player localPlayer, int localSeat)
+    private static List<int> BuildSpireNetExtraBans(Decision decision, RunState run, Player localPlayer, int localSeat, ulong state)
     {
-        var bans = new List<int>(4);
         int n = decision.Actions.Count;
         if (n <= 1)
         {
-            return bans;
+            return new List<int>();
         }
 
-        // 1. Always suppress re-opening CardRewards that were already opened and skipped on this RewardsSet.
-        if (decision.Kind == DecisionKind.Reward && SkippedCardRewards.Count > 0)
-        {
-            for (int i = 0; i < n; i++)
-            {
-                LegalAction a = decision.Actions[i];
-                if (a.Seat == localSeat
-                    && a.Verb == Verb.ChooseOption
-                    && a.Source.Kind == RefKind.Reward
-                    && a.Source.Reward is CardReward cr
-                    && SkippedCardRewards.TryGetValue(cr, out SkippedCardRewardEntry? skipEntry)
-                    && !skipEntry.Unblocked)
-                {
-                    bans.Add(i);
-                }
-            }
-        }
-
+        // 1. What only leads back to the same screen.
+        List<int> bans = LoopBans(decision, localSeat, state);
         if (!GuardOptions.Enabled)
         {
             return bans;
@@ -637,28 +596,6 @@ public static partial class PlayerAiMod
                 if (!bans.Contains(rewardBans[i]))
                 {
                     bans.Add(rewardBans[i]);
-                }
-            }
-        }
-
-        // 2b. On Event screen: avoid unsafe options (e.g., Trial.DoubleDown abandon-run loop).
-        if (decision.Kind == DecisionKind.Event)
-        {
-            var eventOpts = new List<EventOptionActionInfo>(n);
-            for (int i = 0; i < n; i++)
-            {
-                LegalAction a = decision.Actions[i];
-                if (a.Seat == localSeat && a.Verb == Verb.ChooseOption && a.Source.Kind == RefKind.EventOption)
-                {
-                    eventOpts.Add(new EventOptionActionInfo(i, a.Source.EventOption.TextKey));
-                }
-            }
-            List<int> unsafeEventBans = UxGuardRules.GetUnsafeEventOptionBans(eventOpts);
-            for (int i = 0; i < unsafeEventBans.Count; i++)
-            {
-                if (!bans.Contains(unsafeEventBans[i]))
-                {
-                    bans.Add(unsafeEventBans[i]);
                 }
             }
         }
@@ -1119,6 +1056,13 @@ public static partial class PlayerAiMod
                 PredictedRemainingFloors = float.NaN,
                 PredictedPostHpRatio = float.NaN,
             };
+            if (_pendingManualActionId >= 0 && _pendingManualState != 0)
+            {
+                // The click was made on the screen before.
+                _pendingManualActionId = -1;
+                _stepOnceRequested = false;
+            }
+            _displayedState = 0; // a screen with one possible move is not encoded
             (string autoBanner, bool autoBannerIsError) = WithModeWarning(run, strings, _pauseBanner, isError: true);
             _overlay?.UpdateHeader(_mode, delaySec, string.Empty);
             _overlay?.UpdateSpireNetRecommendations(
@@ -1166,7 +1110,6 @@ public static partial class PlayerAiMod
         // Previews show a state mid-resolution, so nothing that remembers past states sees them.
         if (!scan.Preview)
         {
-            TrackCardRewardSkipState(scan.Decision, localPlayer, scan.LocalSeat);
             ShopPotionTracker.Sync(
                 ToPotionDiscardScene(scan.Decision.Kind),
                 run.TotalFloor,
@@ -1193,15 +1136,31 @@ public static partial class PlayerAiMod
 
         ulong frameHash = FrameSource.ContentHash(frameBytes);
         SpireNetFrame parsedFrame = SpireNetFrame.Parse(frameBytes);
+        TickTimings.Record(TickStage.Encode, encodeStart);
+        string unknownCards = DescribeUnknownCards(_spireFrameSource.Vocab.UnknownCards);
         SpireNetRoomKey roomKey = SpireNetCycleGuard.ExtractRoomKey(parsedFrame, _spireScanner.Episode);
-        TrainingMaskIds? trained = isMultiplayer ? null : _activeSnm.MaskIds;
-        List<int> extraBans = trained != null ? new List<int>() : BuildSpireNetExtraBans(scan.Decision, run, localPlayer, scan.LocalSeat);
+        SpireNetModel activeSnm = _activeSnm;
+        SaveLoadSnapshot genBefore = CaptureSaveLoadSnapshot();
+        TrainingMaskIds? trained = isMultiplayer ? null : activeSnm.MaskIds;
+        int[] trainedBans = trained != null && !scan.Preview
+            ? ObserveTrainingMasks(activeSnm, trained, parsedFrame, frameHash, _spireScanner.Episode)
+            : Array.Empty<int>();
+        if (!scan.Preview)
+        {
+            await TrackSkippedCardRewardsAsync(scan.Decision, scan.LocalSeat, frameHash, trained != null ? _masks : null);
+        }
+        if (trainedBans.Length > 0 && scan.Decision.Context is CardRewardContext { Reward: { } opened } && SkippedCardRewards.ContainsKey(opened))
+        {
+            // The reward screen decides about another visit; on the pack itself skipping stays possible, or a look would cost a card.
+            trainedBans = _masks!.CardPackBans(parsedFrame);
+        }
+        List<int> extraBans = trained != null
+            ? LoopBans(scan.Decision, scan.LocalSeat, frameHash)
+            : BuildSpireNetExtraBans(scan.Decision, run, localPlayer, scan.LocalSeat, frameHash);
         // Co-op shared vote screens (Map, Shared Event, Treasure Relic) legitimately revisit hashes as
         // teammates change votes while waiting, so never record or ban them in the menu cycle guard.
-        int[] bannedActions = (scan.Preview || isSharedCoopVote)
-            ? SpireNetCycleGuard.FilterExtraBans(extraBans, parsedFrame.NActions)
-            : trained != null
-            ? ObserveTrainingMasks(_activeSnm, trained, parsedFrame, frameHash, _spireScanner.Episode)
+        int[] bannedActions = trained != null || scan.Preview || isSharedCoopVote
+            ? SpireNetCycleGuard.FilterExtraBans(trainedBans.Concat(extraBans).ToList(), parsedFrame.NActions)
             : SpireCycleGuard.Observe(
                 frameHash,
                 roomKey,
@@ -1209,11 +1168,6 @@ public static partial class PlayerAiMod
                 parsedFrame.Kind,
                 parsedFrame.NActions,
                 extraBans);
-        TickTimings.Record(TickStage.Encode, encodeStart);
-        string unknownCards = DescribeUnknownCards(_spireFrameSource.Vocab.UnknownCards);
-
-        SpireNetModel activeSnm = _activeSnm;
-        SaveLoadSnapshot genBefore = CaptureSaveLoadSnapshot();
         SpireNetPrediction? pred;
         double inferMs;
         if (!SpirePredictionCache.TryGet(activeSnm, frameHash, bannedActions, out pred, out inferMs))
@@ -1332,12 +1286,18 @@ public static partial class PlayerAiMod
         }
         (bannerText, bannerIsError) = WithModeWarning(run, strings, bannerText, bannerIsError);
 
+        if (!scan.Preview)
+        {
+            TrackShopRemoval(scan.Decision, displayPred.BestAction, frameHash);
+        }
+
         // Let the HUD's Tags+ toggle control floating probability badges in all active modes (Advisor, AutoCombat, FullAuto).
         bool showBadges = true;
         int totalFloor = run.TotalFloor;
         int maxHp = localPlayer.Creature.MaxHp;
 
         long hudStart = Stopwatch.GetTimestamp();
+        _displayedState = frameHash;
         _overlay?.UpdateHeader(_mode, delaySec, string.Empty);
         _overlay?.UpdateSpireNetRecommendations(
             scan.Decision,
@@ -1362,7 +1322,9 @@ public static partial class PlayerAiMod
         int chosen = displayPred.BestAction;
         if (stepNow && manualIdx >= 0)
         {
-            if (manualIdx < scan.Decision.Actions.Count && scan.Decision.Actions[manualIdx].Seat == scan.LocalSeat)
+            // A second click that comes late must not play the same row of the next screen.
+            if (frameHash == _pendingManualState && manualIdx < scan.Decision.Actions.Count
+                && scan.Decision.Actions[manualIdx].Seat == scan.LocalSeat)
             {
                 chosen = manualIdx;
             }
@@ -1417,13 +1379,6 @@ public static partial class PlayerAiMod
                 && scan.Decision.Actions[chosen].Source.ShopEntry is MerchantPotionEntry { Model: { } boughtPot })
             {
                 ShopPotionTracker.RecordPendingPurchase(SnapshotOwnedPotions(localPlayer), boughtPot.Id.Entry);
-            }
-            if (scan.Decision.Kind == DecisionKind.CardReward
-                && scan.Decision.Context is CardRewardContext skipCtx
-                && scan.Decision.Actions[chosen].Source.Kind == RefKind.CardRewardAlt
-                && string.Equals(scan.Decision.Actions[chosen].Source.CardRewardAlt.OptionId, "Skip", StringComparison.OrdinalIgnoreCase))
-            {
-                RecordSkippedCardReward(skipCtx.Reward, localPlayer);
             }
             await ExecuteSpireNetActionAsync(scan.Decision, chosen, scan.LocalSeat, genBefore);
         }

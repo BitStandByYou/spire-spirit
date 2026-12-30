@@ -208,6 +208,12 @@ public sealed class TrainingMasks
         _key = null;
     }
 
+    /// <summary>
+    /// The rows closed on a card pack that belongs to the reward screen observed last, without what was learned from earlier visits.
+    /// Changes nothing.
+    /// </summary>
+    public int[] CardPackBans(SpireNetFrame f) => NeverBetter(f, new List<int>()).ToArray();
+
     private static UInt128 StateKey(SpireNetSample s)
     {
         ulong a = 0x9E3779B97F4A7C15UL, b = 0xC2B2AE3D27D4EB4FUL;
