@@ -36,6 +36,8 @@ Tested on a Mac so far. If something goes wrong on Windows or Linux, please open
 - An Ironclad model trained on in Dread mode, starting from SpireNet v2.2. The code that reads the game, the vocabulary and the option masks follow the version it was trained with.
 - A new panel, `src/Sts2Rl.PlayerMod/DreadHud.cs`: one win chance, three modes, the options for this step. Folded up, a button with the win chance stays in the top bar and opens it again.
 - Auto run closes the screens that only wait for a click: tutorials, the cards made by Pandora's Box, the lines of an Ancient. It leaves alone what you have opened yourself (deck, map, pause menu).
+- Multiplayer uses the same solo model: it looks at your own character only and leaves out teammates and multiplayer-only cards.
+- A switch in the settings starts the next run by itself in auto run; the way through the menus comes from spire-advisor.
 - The co-op model and the other characters are gone.
 
 ## Building it

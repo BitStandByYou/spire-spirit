@@ -41,6 +41,8 @@ internal sealed class HudSettings
     /// <summary>How the win rate would change with each option offered.</summary>
     public bool Forecast { get; set; }
     public bool Details { get; set; }
+    /// <summary>After a finished run full auto starts another one like it.</summary>
+    public bool NextRun { get; set; }
 
     public static HudSettings Parse(string? json)
     {
@@ -112,7 +114,7 @@ internal sealed class DreadHud
     private float _scale = 1f;
     private bool _visible = true, _inOptions, _preview, _stale;
     private float _winTarget = float.NaN, _winShown = float.NaN, _deltaPoints, _deltaAlpha;
-    private bool _rough;
+    private bool _rough, _multiplayer;
     private double _clock;      // seconds of shown frames: the same in a slow film as on the screen
     private double _clearAt;
     private string _statusAfterClear = "";
@@ -265,6 +267,7 @@ internal sealed class DreadHud
 
     private void BuildOptions(Control page)
     {
+        Switch(page, T.Ui("NextRun"), () => _set.NextRun, v => _set.NextRun = v);
         Switch(page, T.Ui("Marks"), () => _set.Marks, v => { _set.Marks = v; RenderMarks(); });
         Switch(page, T.Ui("Others"), () => _set.Others, v => { _set.Others = v; RenderMarks(); });
         Switch(page, T.Ui("Forecast"), () => _set.Forecast, v => { _set.Forecast = v; RenderMarks(); });
@@ -515,6 +518,8 @@ internal sealed class DreadHud
 
     // ---------------------------------------------------------------- what the mod tells the overlay
 
+    public bool StartsNextRun => _set.NextRun;
+
     public void SaveDelayPresetIndex(int index)
     {
         _set.Speed = HudPreferences.NormalizeDelayPresetIndex(index);
@@ -663,15 +668,13 @@ internal sealed class DreadHud
     public void ResetWinDelta() => _deltaAlpha = 0f;
 
     /// <summary>The networks trained in Dread only: elsewhere the win rate is marked as a rough figure.</summary>
-    public bool RoughWin
+    public void SetRoughWin(bool rough, bool multiplayer)
     {
-        set
+        if ((_rough != rough || _multiplayer != multiplayer) && IsValid)
         {
-            if (_rough != value && IsValid)
-            {
-                _rough = value;
-                ShowCaption();
-            }
+            _rough = rough;
+            _multiplayer = multiplayer;
+            ShowCaption();
         }
     }
 
@@ -713,7 +716,7 @@ internal sealed class DreadHud
 
     private void ShowCaption()
     {
-        string caption = _rough ? T.Ui("WinRough") : T.KpiWin, tip = _rough ? T.Ui("WinRoughTip") : "";
+        string caption = _rough ? T.Ui("WinRough") : T.KpiWin, tip = !_rough ? "" : T.Ui(_multiplayer ? "WinRoughMultiTip" : "WinRoughTip");
         _winCaption.Text = caption;
         _winCaption.AddThemeFontSizeOverride("font_size", (int)S(_rough ? 13 : 16));
         _winCaption.AddThemeConstantOverride("line_spacing", 0);

@@ -82,6 +82,15 @@
                 text = text.Substring(0, first) + replace + text.Substring(first + find.Length);
             }
 
+            // <Rewrite Prefix Pattern With>: a regex over every patched file whose Source starts with Prefix.
+            foreach (XElement rewrite in root.Elements("Rewrite"))
+            {
+                if (sourceRel.StartsWith((string)rewrite.Attribute("Prefix") ?? "", StringComparison.Ordinal))
+                {
+                    text = System.Text.RegularExpressions.Regex.Replace(text, (string)rewrite.Attribute("Pattern") ?? "", (string)rewrite.Attribute("With") ?? "");
+                }
+            }
+
             string outPath = Path.GetFullPath(Path.Combine(OutputDir, linkRel.Replace('/', Path.DirectorySeparatorChar)));
             string outParent = Path.GetDirectoryName(outPath);
             if (!string.IsNullOrEmpty(outParent))

@@ -14,6 +14,7 @@ using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Events;
+using MegaCrit.Sts2.Core.Nodes.Events.Custom;
 using MegaCrit.Sts2.Core.Nodes.Potions;
 using MegaCrit.Sts2.Core.Nodes.RestSite;
 using MegaCrit.Sts2.Core.Nodes.Rewards;
@@ -521,6 +522,22 @@ public static class SpireUiAnchors
                             ?.Hitbox;
                     }
                     return mr.MerchantButton;
+                }
+                // The fake merchant is an event with a shop of its own.
+                NEventRoom? er = NRun.Instance != null && GodotObject.IsInstanceValid(NRun.Instance) ? NRun.Instance.EventRoom : null;
+                if (er != null && GodotObject.IsInstanceValid(er)
+                    && er.CustomEventNode is NFakeMerchant fake && GodotObject.IsInstanceValid(fake))
+                {
+                    NMerchantInventory? inv = fake.Inventory;
+                    bool open = inv != null && GodotObject.IsInstanceValid(inv) && inv.IsOpen;
+                    if (a.Verb == Verb.Proceed) return open ? inv!._backButton : fake._proceedButton;
+                    if (open)
+                    {
+                        return Find<NMerchantSlot>(inv!, searches)
+                            .FirstOrDefault(s => GodotObject.IsInstanceValid(s) && ReferenceEquals(s.Entry, a.Source.Object))
+                            ?.Hitbox;
+                    }
+                    return fake.MerchantButton;
                 }
                 break;
             }

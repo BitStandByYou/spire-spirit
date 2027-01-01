@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Runs;
 using SpireAdvisor.Decisions;
 using Sts2Rl.Inference;
+using Sts2Rl.SpireObs;
 
 namespace Sts2AiAutoPlay;
 
@@ -14,7 +15,7 @@ namespace Sts2AiAutoPlay;
 /// Zero-dependency STS2 Player Mod entry point.
 /// Uses MegaCrit's official ModStorage API for all shipped assets and user preferences
 /// (zero direct filesystem or native API access), running pure-.NET 9 SIMD SpireNet (.snm)
-/// inference for solo 6-character specialists and RL fine-tuned multiplayer co-op models.
+/// inference. The networks play one seat; in multiplayer the other players are left out of what they see.
 /// </summary>
 [ModInitializer(nameof(Init))]
 public static partial class PlayerAiMod
@@ -53,6 +54,7 @@ public static partial class PlayerAiMod
         {
             _storage = ModStorage.For(ModId);
             Labels.Translate = key => HudLocalization.Current.ActionLabel(key);
+            NextRun.Wanted = static () => _mode == AiModMode.AutoFullRun && _overlay is { StartsNextRun: true };
             InitSpireNetSubsystem(_storage);
             bool hasSpireNet = _spireScanner != null && (_activeSnm != null || HasAnySpireNetModel(_storage));
             if (!hasSpireNet)
@@ -291,6 +293,10 @@ public static partial class PlayerAiMod
                     SaveLoadTracker.OnExitedRun(clock.ElapsedMilliseconds);
                 }
                 _overlay?.SetVisible(false);
+                if (NextRun.Busy)
+                {
+                    PollHotkeys(); // F8 still stops the automatic play between two runs
+                }
                 continue;
             }
 
@@ -329,6 +335,11 @@ public static partial class PlayerAiMod
             }
 
             _wasInRun = true;
+
+            if (NextRun.Busy || NextRun.TryBegin())
+            {
+                continue;
+            }
 
             if (HandleSaveLoadLifecycle(clock.ElapsedMilliseconds, delaySec, strings))
             {

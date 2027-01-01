@@ -369,6 +369,10 @@ public sealed class Scanner
         {
             RoomDecisions.ExtendPotions(run, me, d, localSeat);
         }
+        if (_frames.SoloSeat && run.Players.Count > 1)
+        {
+            SpireAdvisor.Advisor.SoloSeatView.RemoveMultiplayerMoves(d, me);
+        }
         d.Seal(allowAbandon: false);
         if (d.Actions.Count == 0)
         {

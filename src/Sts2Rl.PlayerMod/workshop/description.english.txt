@@ -16,16 +16,17 @@ Both models played the same 10,000 seeds in each mode. Game version v0.115.0, no
 [list]
 [*] [b]Advice[/b]: marks the card or button it would choose; you play. Click a line in the panel to play it at once.
 [*] [b]Auto fight[/b]: it plays the fights, you choose cards, paths and shops.
-[*] [b]Auto run[/b]: it plays everything.
+[*] [b]Auto run[/b]: it plays everything. Turn on the switch for the next run in the settings and it goes on with the same character and mode.
 [*] F10 folds the panel down to a gold-framed win rate button in the top bar; click it to unfold. Drag the panel to move it, double-click to put it back.
 [/list]
 Keys: F7 one move, F8 mode, F9 speed, F10 fold or unfold.
 
 [h2]Before you subscribe[/h2]
 [list]
-[*] Needs game version v0.115.0 or newer.
+[*] Needs game version v0.115.0 or newer, which is only on the beta branch for now. In Steam, right-click the game → Properties → Game Versions & Betas and select public-beta.
 [*] The model trained in Dread only. It plays Standard mode well too, but there the win rate on the panel is a rough guide.
-[*] Single player only. It has not been trained for Daily or Blitz, where its advice and win rate may be off.
+[*] Multiplayer works too: the AI plays your own character as if it were alone, leaves teammates out and never suggests multiplayer-only cards. The win rate there is a rough guide.
+[*] It has not been trained for Daily or Blitz, where its advice and win rate may be off.
 [*] The model is part of the mod: no extra download, no network access.
 [*] It only uses what you can see on the screen. It does not know the order of the draw pile.
 [/list]

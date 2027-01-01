@@ -44,7 +44,6 @@ public static partial class PlayerAiMod
     private static int _maskDispatches;
     private static int[] _maskBans = Array.Empty<int>();
     private static readonly SpireNetPredictionCache SpirePredictionCache = new();
-    private static readonly CoopYieldGuard CoopYield = new();
     private static readonly ShopPotionPurchaseTracker ShopPotionTracker = new();
     private static readonly Dictionary<CardReward, SkippedCardReward> SkippedCardRewards = new();
     private static ulong _skippedPacksCheckedAt;
@@ -101,6 +100,8 @@ public static partial class PlayerAiMod
             }
 
             _spireFrameSource = new FrameSource(spireVocabJson, catalogHash, engLocJson, initialResetFlags);
+            // The networks know solo runs only: in a multiplayer run they play the own seat as if it were alone.
+            _spireFrameSource.SoloSeat = true;
             _spireScanner = new Scanner(_spireFrameSource);
             GD.Print($"[Sts2SpireSpirit] SpireNet pure-.NET engine ready (vocab=0x{unchecked((uint)_spireFrameSource.Vocab.Hash):X8}, rf={_spireFrameSource.EffectiveResetFlags}, drawHooks={DrawKnowledgeTracker.IsFullyInstalled})");
             DebugLog.Print("Debug logging is enabled");
@@ -205,7 +206,7 @@ public static partial class PlayerAiMod
     /// Activates the model for a character. Unless <paramref name="wait"/> is set, weights are parsed on a
     /// worker thread and this returns false until they are ready, so switching never stalls a frame.
     /// </summary>
-    private static bool TrySwitchSpireNetModel(string? characterKey, bool isMultiplayer = false, int playerCount = 1, bool wait = false)
+    private static bool TrySwitchSpireNetModel(string? characterKey, bool wait = false)
     {
         _snmLoadError = string.Empty;
         if (_storage == null)
@@ -214,22 +215,11 @@ public static partial class PlayerAiMod
         }
 
         ModStorage storage = _storage;
-        if (isMultiplayer && characterKey != null && !CharacterModelResolver.HasCharacterModel(
-                name => storage.Exists(name) || storage.ModFolderFileExists(name), characterKey))
-        {
-            _noModelForCharacter = true;
-            return false;
-        }
-
-        (string? relPath, string displayName) = isMultiplayer
-            ? CharacterModelResolver.ResolveCoopSnm(name => storage.Exists(name), characterKey, playerCount)
-            : CharacterModelResolver.ResolveSnm(name => storage.Exists(name), characterKey);
+        (string? relPath, string displayName) = CharacterModelResolver.ResolveSnm(name => storage.Exists(name), characterKey);
         bool fromUserData = relPath != null;
         if (relPath == null)
         {
-            (relPath, displayName) = isMultiplayer
-                ? CharacterModelResolver.ResolveCoopSnm(name => storage.ModFolderFileExists(name), characterKey, playerCount)
-                : CharacterModelResolver.ResolveSnm(name => storage.ModFolderFileExists(name), characterKey);
+            (relPath, displayName) = CharacterModelResolver.ResolveSnm(name => storage.ModFolderFileExists(name), characterKey);
         }
 
         _noModelForCharacter = string.IsNullOrEmpty(relPath);
@@ -286,7 +276,6 @@ public static partial class PlayerAiMod
         _maskModel = null;
         ShopPotionTracker.Reset();
         Neutral.Reset();
-        CoopYield.Reset();
         Assist.CurrentSelection = null;
         _overlay?.ResetEvaluation();
     }
@@ -317,6 +306,10 @@ public static partial class PlayerAiMod
         {
             Decision pack = SpireAdvisor.SpireObsBridge.BuildCardRewardPreInferDecision(
                 reward, cards, CardRewardAlternative.Generate(reward), rewardDecision.Episode, localSeat);
+            if (pack.Episode.Run.Players is { Count: > 1 } players)
+            {
+                SoloSeatView.RemoveMultiplayerMoves(pack, players[localSeat]);
+            }
             SpireNetFrame frame = SpireNetFrame.Parse(_spireFrameSource.Encode(pack, _spireScanner.Episode, _spireStepId, 0));
             int[] bans = masks?.CardPackBans(frame) ?? Array.Empty<int>();
             SpireNetPrediction pred = await Task.Run(() => model.Predict(frame, bans));
@@ -933,13 +926,12 @@ public static partial class PlayerAiMod
             return false;
         }
 
-        int playerCount = run.Players.Count;
-        bool isMultiplayer = playerCount > 1;
+        bool isMultiplayer = run.Players.Count > 1;
         string charKey = localPlayer.Character.Id.Entry;
-        string routeKey = isMultiplayer ? $"COOP{playerCount}:{charKey}" : charKey;
+        string routeKey = isMultiplayer ? $"COOP:{charKey}" : charKey;
         if (!string.Equals(_activeCharacterKey, routeKey, StringComparison.OrdinalIgnoreCase) || _activeSnm == null)
         {
-            if (routeKey == _unsupportedRouteKey || !TrySwitchSpireNetModel(charKey, isMultiplayer, playerCount))
+            if (routeKey == _unsupportedRouteKey || !TrySwitchSpireNetModel(charKey))
             {
                 if (!string.IsNullOrEmpty(_snmLoadError))
                 {
@@ -974,11 +966,10 @@ public static partial class PlayerAiMod
         }
 
         ScanResult scan;
-        bool enableCoopYieldScan = isMultiplayer && GuardOptions.Enabled;
         try
         {
             long scanStart = Stopwatch.GetTimestamp();
-            scan = _spireScanner.Scan(includeTeammateActions: enableCoopYieldScan);
+            scan = _spireScanner.Scan();
             TickTimings.Record(TickStage.Scan, scanStart);
         }
         catch (Exception ex)
@@ -1141,7 +1132,7 @@ public static partial class PlayerAiMod
         SpireNetRoomKey roomKey = SpireNetCycleGuard.ExtractRoomKey(parsedFrame, _spireScanner.Episode);
         SpireNetModel activeSnm = _activeSnm;
         SaveLoadSnapshot genBefore = CaptureSaveLoadSnapshot();
-        TrainingMaskIds? trained = isMultiplayer ? null : activeSnm.MaskIds;
+        TrainingMaskIds? trained = activeSnm.MaskIds;
         int[] trainedBans = trained != null && !scan.Preview
             ? ObserveTrainingMasks(activeSnm, trained, parsedFrame, frameHash, _spireScanner.Episode)
             : Array.Empty<int>();
@@ -1202,78 +1193,10 @@ public static partial class PlayerAiMod
 
         long nowMs = clock.ElapsedMilliseconds;
         SpireNetPrediction displayPred = pred;
-        bool shouldYieldToTeammate = false;
         string bannerText = _pauseBanner;
         bool bannerIsError = true;
 
-        if (!scan.Preview && (scan.HasTeammateActions || scan.ChoosingTeammateSeat >= 0) && scan.Decision.Kind == DecisionKind.Combat)
-        {
-            int nAct = scan.Decision.Actions.Count;
-            int[] seats = new int[nAct];
-            bool[] isEndTurn = new bool[nAct];
-            bool[] isYieldable = new bool[nAct];
-            for (int i = 0; i < nAct; i++)
-            {
-                LegalAction a = scan.Decision.Actions[i];
-                seats[i] = a.Seat;
-                isEndTurn[i] = a.Verb == Verb.EndTurn;
-                isYieldable[i] = a.Seat != scan.LocalSeat && (a.Verb == Verb.PlayCard || a.Verb == Verb.UsePotion);
-            }
-
-            ulong turnKey = ((ulong)(uint)_spireScanner.Episode << 32)
-                | ((ulong)(uint)run.TotalFloor << 16)
-                | (uint)Math.Max(0, genBefore.CombatRound);
-
-            CoopYieldDecision yieldRes = CoopYield.Evaluate(
-                scan.LocalSeat,
-                seats,
-                isEndTurn,
-                isYieldable,
-                pred.Probabilities,
-                frameHash,
-                turnKey,
-                nowMs,
-                yieldEnabled: GuardOptions.Enabled,
-                choosingTeammateSeat: scan.ChoosingTeammateSeat);
-
-            displayPred = new SpireNetPrediction
-            {
-                Logits = pred.Logits,
-                Probabilities = yieldRes.LocalProbabilities,
-                BestAction = yieldRes.LocalBestAction,
-                Value = pred.Value,
-                WinProbability = pred.WinProbability,
-                PredictedRemainingFloors = pred.PredictedRemainingFloors,
-                PredictedPostHpRatio = pred.PredictedPostHpRatio,
-            };
-
-            if (yieldRes.ShouldYield && yieldRes.TeammateSeat >= 0)
-            {
-                shouldYieldToTeammate = true;
-                bool isChoiceWait = yieldRes.TeammateActionIndex < 0;
-                if (string.IsNullOrEmpty(bannerText))
-                {
-                    float remainSec = MathF.Max(0.1f, yieldRes.RemainingWaitMs / 1000f);
-                    if (isChoiceWait)
-                    {
-                        bannerText = strings.StatusTeammateThinking(remainSec);
-                    }
-                    else
-                    {
-                        string allyName = FormatTeammateName(run, yieldRes.TeammateSeat);
-                        string allyAction = Labels.Of(scan.Decision, yieldRes.TeammateActionIndex);
-                        bannerText = strings.StatusWaitingTeammate(allyName, allyAction, remainSec);
-                    }
-                    bannerIsError = false;
-                }
-            }
-        }
-        else if (!scan.Preview && scan.Decision.Kind != DecisionKind.Combat)
-        {
-            CoopYield.Reset();
-        }
-
-        if (!shouldYieldToTeammate && trained == null)
+        if (trained == null)
         {
             displayPred = TryApplySafePoisonLethalOverride(scan.Decision, parsedFrame, run, scan.LocalSeat, displayPred);
         }
@@ -1313,8 +1236,7 @@ public static partial class PlayerAiMod
             localSeat: scan.LocalSeat,
             stateKey: neutral?.State ?? frameHash,
             forecast: neutral?.Forecast,
-            preview: scan.Preview || shouldYieldToTeammate,
-            previewAllowsStep: shouldYieldToTeammate && !scan.Preview);
+            preview: scan.Preview);
         TickTimings.Record(TickStage.Hud, hudStart);
 
         bool stepNow = _stepOnceRequested;
@@ -1346,7 +1268,6 @@ public static partial class PlayerAiMod
                 HasLocalSeatVoted(scan.Decision, scan.LocalSeat),
                 manualStepRequested: stepNow);
         bool allowAutoDispatch = shouldAutoAct
-            && !shouldYieldToTeammate
             && !waitAfterVote
             && !SaveLoadTracker.IsInSettleGrace(nowMs)
             && actionTimer.Elapsed.TotalSeconds >= delaySec
@@ -1446,37 +1367,14 @@ public static partial class PlayerAiMod
     {
         // The networks play Dread and Standard; a custom run can report either mode.
         bool trained = run.GameMode is GameMode.Standard or GameMode.Dread && !run.IsCustomGame;
-        if (_overlay != null)
-        {
-            _overlay.RoughWin = run.GameMode != GameMode.Dread;
-        }
+        bool multiplayer = run.Players.Count > 1;
+        _overlay?.SetRoughWin(multiplayer || run.GameMode != GameMode.Dread, multiplayer);
         if (trained || (isError && banner.Length > 0))
         {
             return (banner, isError);
         }
         string warning = strings.WarnNonStandardMode;
         return (banner.Length > 0 ? $"{banner}\n{warning}" : warning, false);
-    }
-
-    private static string FormatTeammateName(RunState run, int seat)
-    {
-        if (seat >= 0 && seat < run.Players.Count)
-        {
-            try
-            {
-                string localized = run.Players[seat].Character.Title.GetFormattedText();
-                if (!string.IsNullOrWhiteSpace(localized))
-                {
-                    return localized;
-                }
-            }
-            catch
-            {
-                // Fall back to character entry ID below.
-            }
-            return run.Players[seat].Character.Id.Entry;
-        }
-        return $"P{seat + 1}";
     }
 
     private static async Task ExecuteSpireNetActionAsync(Decision decision, int actionIndex, int localSeat, SaveLoadSnapshot genBefore)

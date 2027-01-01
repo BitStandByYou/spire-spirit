@@ -88,6 +88,9 @@ public sealed class FrameSource
         return true;
     }
 
+    /// <summary>Show the acting seat of a multiplayer run to the network as if it played alone.</summary>
+    public bool SoloSeat;
+
     public byte[] Encode(Decision d, int episodeId, int stepId, int autoSteps)
     {
         if (!DrawKnowledgeTracker.IsFullyInstalled)
@@ -101,6 +104,7 @@ public sealed class FrameSource
         Encoder.Options.ViewSeat = -1;
         Vocab.UnknownCards.Clear();
         using (PreviewCloneGuard.Enter(d))
+        using (SoloSeat ? SoloSeatView.Enter(Encoder, d) : null)
         {
             Encoder.EncodeDecision(d, episodeId, stepId, autoSteps);
         }

@@ -41,17 +41,8 @@
     <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Driver.Combat/CombatReadiness.cs" Link="HostSrc/SpireHost.Driver.Combat/CombatReadiness.cs" />
     <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Encoding/FrameWriter.cs" Link="HostSrc/SpireHost.Obs/Encoding/FrameWriter.cs" />
     <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Actions.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Actions.cs" />
-    <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc.cs" />
-    <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc5.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc5.cs" />
-    <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc6.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc6.cs" />
-    <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc6r5.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc6r5.cs" />
-    <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc6r6.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc6r6.cs" />
-    <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Combat.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Combat.cs" />
     <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Enums.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Enums.cs" />
-    <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Forecast.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Forecast.cs" />
     <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Map.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Map.cs" />
-    <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Options.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Options.cs" />
-    <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Encoding/ObsEncoder.PublicV2.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.PublicV2.cs" />
     <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Structured.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Structured.cs" />
     <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Encoding/PublicCardKey.cs" Link="HostSrc/SpireHost.Obs/Encoding/PublicCardKey.cs" />
     <Compile Include="$(SpireAdvisorModDir)HostSrc/SpireHost.Obs/Schema/SchemaV1.cs" Link="HostSrc/SpireHost.Obs/Schema/SchemaV1.cs" />

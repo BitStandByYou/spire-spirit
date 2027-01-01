@@ -3,6 +3,19 @@
   <!-- Exact-anchor patches applied at compile time to unmodified third_party/spire-advisor/mod/ files.
        Each <Find> (after stripping one optional leading newline) must match uniquely (exactly once). -->
 
+  <!-- One seat of a multiplayer run encoded as a solo run: every encoder file asks EncPlayers / EncAllies (Support/ObsEncoder.SoloSeat.cs). -->
+  <Rewrite Prefix="HostSrc/SpireHost.Obs/Encoding/ObsEncoder." Pattern="\b_?run\.Players\b" With="EncPlayers" />
+  <Rewrite Prefix="HostSrc/SpireHost.Obs/Encoding/ObsEncoder." Pattern="\b_?cs!?\._allies\b" With="EncAllies" />
+  <Patch Source="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc.cs" />
+  <Patch Source="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc5.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc5.cs" />
+  <Patch Source="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc6.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc6.cs" />
+  <Patch Source="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc6r5.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc6r5.cs" />
+  <Patch Source="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc6r6.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Calc6r6.cs" />
+  <Patch Source="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Combat.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Combat.cs" />
+  <Patch Source="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Forecast.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Forecast.cs" />
+  <Patch Source="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Options.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.Options.cs" />
+  <Patch Source="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.PublicV2.cs" Link="HostSrc/SpireHost.Obs/Encoding/ObsEncoder.PublicV2.cs" />
+
   <Patch Source="HostSrc/SpireHost.Driver/HookCache.Playability.cs" Link="HostSrc/SpireHost.Driver/HookCache.Playability.cs">
     <Edit Reason="PE audit: remove System.Environment.GetEnvironmentVariable">
       <Find><![CDATA[
